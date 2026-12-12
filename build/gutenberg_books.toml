@@ -1,0 +1,167 @@
+# The Project Gutenberg books that are split into pieces. Each
+# book is a collection of short works by one author. Each book is from
+# before 1929, so each piece is in the public domain in the United
+# States. The ids and titles agree with the Gutenberg catalogue at
+# https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv.gz.
+
+[[book]]
+id = 2944
+author = "Ralph Waldo Emerson"
+title = "Essays, First Series"
+genre = "essay"
+
+[[book]]
+id = 8092
+author = "G. K. Chesterton"
+title = "Tremendous Trifles"
+genre = "essay"
+
+[[book]]
+id = 11505
+author = "G. K. Chesterton"
+title = "All Things Considered"
+genre = "essay"
+
+[[book]]
+id = 386
+author = "Robert Louis Stevenson"
+title = "Virginibus Puerisque, and Other Papers"
+genre = "essay"
+
+[[book]]
+id = 849
+author = "Jerome K. Jerome"
+title = "The Idle Thoughts of an Idle Fellow"
+genre = "essay"
+
+[[book]]
+id = 5803
+author = "A. A. Milne"
+title = "Not that it Matters"
+genre = "essay"
+
+[[book]]
+id = 7432
+author = "Hilaire Belloc"
+title = "On Nothing & Kindred Subjects"
+genre = "essay"
+
+[[book]]
+id = 1956
+author = "Max Beerbohm"
+title = "And Even Now"
+genre = "essay"
+
+[[book]]
+id = 70
+author = "Mark Twain"
+title = "What Is Man? and Other Essays"
+genre = "essay"
+
+[[book]]
+id = 16722
+author = "Agnes Repplier"
+title = "Americans and Others"
+genre = "essay"
+
+[[book]]
+id = 13448
+author = "Robert Lynd"
+title = "The Pleasures of Ignorance"
+genre = "essay"
+
+[[book]]
+id = 53538
+author = "H. L. Mencken"
+title = "Prejudices, First Series"
+genre = "essay"
+
+[[book]]
+id = 408
+author = "W. E. B. Du Bois"
+title = "The Souls of Black Folk"
+genre = "essay"
+
+[[book]]
+id = 4203
+author = "John Burroughs"
+title = "Wake-Robin"
+genre = "essay"
+
+[[book]]
+id = 4614
+author = "Arthur Christopher Benson"
+title = "From a College Window"
+genre = "essay"
+
+[[book]]
+id = 18135
+author = "Alexander Smith"
+title = "Dreamthorp"
+genre = "essay"
+
+[[book]]
+id = 13694
+author = "Christopher Morley"
+title = "Mince Pie"
+genre = "essay"
+
+[[book]]
+id = 38873
+author = "Samuel McChord Crothers"
+title = "The Gentle Reader"
+genre = "essay"
+
+[[book]]
+id = 29220
+author = "Virginia Woolf"
+title = "Monday or Tuesday"
+genre = "fiction"
+
+[[book]]
+id = 1429
+author = "Katherine Mansfield"
+title = "The Garden Party, and Other Stories"
+genre = "fiction"
+
+[[book]]
+id = 3688
+author = "Saki"
+title = "The Chronicles of Clovis"
+genre = "fiction"
+
+[[book]]
+id = 2776
+author = "O. Henry"
+title = "The Four Million"
+genre = "fiction"
+
+[[book]]
+id = 4366
+author = "Ambrose Bierce"
+title = "Can Such Things Be?"
+genre = "fiction"
+
+[[book]]
+id = 6340
+author = "Stephen Leacock"
+title = "Literary Lapses"
+genre = "fiction"
+
+[[book]]
+id = 2814
+author = "James Joyce"
+title = "Dubliners"
+genre = "fiction"
+
+[[book]]
+id = 416
+author = "Sherwood Anderson"
+title = "Winesburg, Ohio"
+genre = "fiction"
+
+[[book]]
+id = 7838
+author = "Lord Dunsany"
+title = "Fifty-One Tales"
+genre = "fiction"

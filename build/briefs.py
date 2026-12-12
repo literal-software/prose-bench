@@ -1,0 +1,81 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+
+"""
+Write the brief for each Compose task that does not have one.
+
+    python -m build.briefs --set public --max-usd 1
+
+A Compose task asks for a piece on the same subject as its reference.
+The brief must describe the content of the reference without using its
+words. Each brief is written once, by a small model, from the
+reference. Briefs are saved in ``build/briefs.jsonl``, keyed by the
+hash of the reference, and are read by ``build.make_tasks`` on the
+next build.
+"""
+
+from __future__ import annotations
+
+__author__ = "Literal Software"
+__copyright__ = "Copyright 2026"
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from bench.api import Spend, message
+from bench.common import summary_of
+from build.make_tasks import BRIEFS, BUILT, load_briefs
+from build.text import digest
+
+MODEL = "claude-haiku-5-5"
+
+ASK = (
+  "Below is a piece of {genre} writing. Write the assignment an editor "
+  "could have given its author before it existed: one sentence naming "
+  "the subject and the angle, then three to six short plain notes of "
+  "the facts or points the piece has to cover, one per line, each "
+  "starting with a hyphen. Use your own flat wording: never more than "
+  "three words in a row from the piece, no praise, nothing about its "
+  "style. Return only the assignment.\n\n<piece>\n{text}\n</piece>"
+)
+
+
+def main() -> int:
+  """Runs the command."""
+  parser = argparse.ArgumentParser(description=summary_of(__doc__))
+  parser.add_argument("--set", default="public")
+  parser.add_argument("--max-usd", type=float, default=1.0)
+  args = parser.parse_args()
+
+  built = Path(BUILT / f"{args.set}.jsonl").read_text("utf-8")
+  tasks = [json.loads(line) for line in built.splitlines()]
+  known = load_briefs()
+  spend = Spend(cap_usd=args.max_usd)
+  written = 0
+
+  with BRIEFS.open("a", encoding="utf-8") as out:
+    for task in tasks:
+      sha = digest(task["reference"])
+
+      if task["track"] != "compose" or sha in known:
+        continue
+
+      brief = message(
+        MODEL,
+        ASK.format(genre=task["genre"], text=task["reference"]),
+        spend,
+      )
+      entry = {"reference_sha256": sha, "brief": brief}
+      out.write(json.dumps(entry, ensure_ascii=False) + "\n")
+      out.flush()
+      known[sha] = brief
+      written += 1
+
+  print(f"Wrote {written} briefs. The cost was ${spend.usd:.3f}.")
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

@@ -1,0 +1,65 @@
+[project]
+name = "prose-bench"
+version = "0.1.0"
+description = "A benchmark that measures whether text from a model reads as human"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+build = ["pyarrow>=15"]
+
+# Python code here is indented with two spaces, set by `indent-width`.
+# A different indent fails `ruff check` (the E11x rules) and
+# `ruff format --check`.
+#
+# With D213, the first sentence of a multi-line docstring is on the
+# line after the opening quotes.
+#
+# Each file starts with a shebang line and an encoding line.
+# These lines are checked by `scripts/check_headers.py`. UP009 would
+# remove the encoding line, so it is off.
+[tool.ruff]
+line-length = 80
+indent-width = 2
+target-version = "py311"
+preview = true
+
+[tool.ruff.lint]
+explicit-preview-rules = true
+select = [
+  "E", "W", "F",   # pycodestyle and pyflakes
+  "I",             # import order
+  "B",             # probable bugs
+  "UP",            # modern syntax
+  "N",             # naming
+  "SIM", "C4",     # simpler expressions and comprehensions
+  "RET", "PIE",    # unnecessary returns and code
+  "PTH",           # pathlib over os.path
+  "PERF",          # slow patterns
+  "ARG",           # unused arguments
+  "ANN",           # type annotations on each function
+  "RUF",           # the checks that are specific to ruff
+  "D",             # docstring layout
+  "E111", "E114", "E117",
+]
+ignore = [
+  "UP009",  # this rule removes the encoding line
+  "D203",   # conflicts with D211
+  "D212",   # conflicts with D213
+  "D401",   # a summary can name the result of a function
+  "D104", "D105", "D107",  # packages and magic methods do not need a docstring
+  "RUF001",  # the text functions must match curly quotes
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.ruff.format]
+indent-style = "space"
+
+# In strict mode, each value must have a known type and each `None`
+# must be handled.
+[tool.pyright]
+include = ["bench", "build", "scripts"]
+pythonVersion = "3.11"
+typeCheckingMode = "strict"
