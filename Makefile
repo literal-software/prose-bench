@@ -2,9 +2,17 @@ ENV_FILE ?= .env
 SET ?= public
 SEED ?= prose-bench-v0
 RUFF ?= uvx ruff@0.17.7
-PYRIGHT ?= uvx --with pyarrow --with pyarrow-stubs pyright@1.1.414
+PYRIGHT ?= uvx --with pyarrow --with pyarrow-stubs --with anthropic \
+	--with openai pyright@1.1.414
 
-.PHONY: lint typecheck format fetch tasks briefs check
+.PHONY: setup lint typecheck format fetch tasks briefs check
+
+# A virtual environment in .venv with the optional packages: the two
+# SDKs for the adapters and pyarrow for the build. Editors use it to
+# find the types of these packages.
+setup:
+	uv venv --allow-existing --python 3.11
+	uv pip install -r pyproject.toml --all-extras pyarrow-stubs
 
 # The checks: the ruff lint rules, the ruff format check, the file
 # header check, the pyright type check and markdownlint. An indent that
@@ -14,7 +22,7 @@ lint:
 	$(RUFF) format --check .
 	python3 scripts/check_headers.py
 	$(PYRIGHT)
-	bunx markdownlint-cli2 "**/*.md" "#data" "#node_modules"
+	bunx markdownlint-cli2 "**/*.md" "#data" "#node_modules" "#.venv"
 
 # Strict mode is set in the [tool.pyright] table of pyproject.toml.
 typecheck:

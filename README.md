@@ -93,7 +93,8 @@ Discrimination is reported but not factored into the score.
 
 ## Usage
 
-Python 3.11 is required. No other packages are needed.
+Python 3.11 is required. The runner uses no other packages. Each
+included adapter uses the official SDK of its API.
 
 1. Clone the repository.
 
@@ -105,22 +106,80 @@ Python 3.11 is required. No other packages are needed.
    `ANTHROPIC_API_KEY` for the judge. Both can also go in a dotenv file
    named by `ENV_FILE`.
 
-3. Write an adapter for the model or agent under test. An adapter is
-   any command that reads one task as JSON on stdin and prints the
-   text for that task on stdout. Start from
-   [examples/adapter.py](examples/adapter.py).
+3. Choose an adapter for the model under test. An adapter connects
+   the benchmark to a model, and `python -m adapters` runs one. Two
+   are included:
 
-4. Run the benchmark on a sample of 5 tasks per track.
+   - `--adapter anthropic` for the Anthropic API. Install the SDK
+     with `pip install anthropic`. The key is read from
+     `ANTHROPIC_API_KEY`.
+   - `--adapter openai` for any API in the OpenAI Chat Completions
+     format. Install the SDK with `pip install openai`. The key is
+     read from `OPENAI_API_KEY`.
+
+4. Run the benchmark on a sample of 5 tasks per track. Give the
+   adapter and its model in `--system`.
 
    ```bash
-   python -m bench.run --system "cmd:python -m examples.adapter" \
-     --per-track 5 --label mine
+   python -m bench.run --per-track 5 --label mine \
+     --system "cmd:python -m adapters --adapter anthropic \
+       --model claude-opus-5-5"
    ```
 
 5. Read the results. A table of scores per track is printed, and the
    output and scores of every task are saved in `results/mine.json`.
 
 Omit `--per-track` to run every task.
+
+### Adapters
+
+Both adapters take `--model`, an optional `--system` prompt and an
+optional `--base-url`. Each task is sent as one short instruction,
+the same one for every model.
+
+Use `--base-url` with the `openai` adapter for a different provider
+or a local server:
+
+```bash
+python -m bench.run --per-track 5 --label local \
+  --system "cmd:python -m adapters --adapter openai \
+    --model llama3.3 --base-url http://localhost:11434/v1"
+```
+
+A local server usually accepts any value for `OPENAI_API_KEY`.
+
+The cost of each call is counted against `--max-usd`. The prices of
+the current Claude models are built in. For any other model, give
+`--price-in` and `--price-out` in dollars per million tokens, or the
+cost is counted as zero.
+
+### Custom adapters
+
+An adapter is a subclass of a base class in
+[adapters/base_adapter.py](adapters/base_adapter.py):
+
+- `ModelAdapter` for a model API. It has the options above, the API
+  key and the cost calculation. A subclass names its key and writes
+  `generate`, as [adapters/openai_adapter.py](adapters/openai_adapter.py)
+  does.
+- `Adapter` for an agent or a writing harness. A subclass writes
+  `generate`, and can replace `prompt` to build its own instruction
+  from the task. Start from
+  [adapters/example.py](adapters/example.py).
+
+`generate` takes the prompt for one task and returns a `Reply` with
+the text and, optionally, the cost of the call.
+
+To run a custom adapter, give its module and class to `--adapter`:
+
+```bash
+python -m bench.run --per-track 5 --label mine \
+  --system "cmd:python -m adapters --adapter my_module:MyAdapter"
+```
+
+An adapter can also be written in another language. It is a command
+that reads one task as JSON on stdin and prints the text for that
+task on stdout.
 
 ### Task format
 
@@ -143,8 +202,9 @@ call and is counted against `--max-usd`.
 `--system` also takes two built-in values:
 
 - `bare:<model>`: each task is sent to an Anthropic model with one
-  short instruction. Use it as the baseline for a harness built on
-  that model.
+  short instruction, without the SDK. The prompt is the same as with
+  the `anthropic` adapter. Use it as the baseline for a harness built
+  on that model.
 - `human`: the reference is returned as the output. This is the
   control.
 
@@ -171,7 +231,8 @@ Without a local build, only the tasks in `tasks.jsonl` are available.
 - `tasks/public/`: the public task set. `tasks.jsonl` holds the tasks
   whose text can be redistributed, and `refs.jsonl` holds a hash for
   each of the others.
-- `examples/`: an example adapter.
+- `adapters/`: the adapters for the Anthropic and OpenAI-style APIs,
+  their base classes, and a template for a custom adapter.
 - `runs/`: the reports of completed runs.
 - `data/`: the downloaded corpora, the full task sets and the Pangram
   cache. This directory is not in the repository.
@@ -185,6 +246,13 @@ to compare systems. See
 [runs/2026-12-12-first-runs.md](runs/2026-12-12-first-runs.md).
 
 ## Development
+
+```bash
+make setup
+```
+
+This creates `.venv` with the optional packages, so an editor can
+find their types.
 
 ```bash
 make lint
