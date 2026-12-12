@@ -3,13 +3,13 @@ SET ?= public
 SEED ?= prose-bench-v0
 RUFF ?= uvx ruff@0.17.7
 PYRIGHT ?= uvx --with pyarrow --with pyarrow-stubs --with anthropic \
-	--with openai pyright@1.1.414
+	--with openai --with pytest pyright@1.1.414
 
-.PHONY: setup lint typecheck format fetch tasks briefs check
+.PHONY: setup lint test typecheck format fetch tasks briefs check
 
 # A virtual environment in .venv with the optional packages: the two
-# SDKs for the adapters and pyarrow for the build. Editors use it to
-# find the types of these packages.
+# SDKs for the adapters, pyarrow for the build and pytest. Editors use
+# it to find the types of these packages.
 setup:
 	uv venv --allow-existing --python 3.11
 	uv pip install -r pyproject.toml --all-extras pyarrow-stubs
@@ -23,6 +23,11 @@ lint:
 	python3 scripts/check_headers.py
 	$(PYRIGHT)
 	bunx markdownlint-cli2 "**/*.md" "#data" "#node_modules" "#.venv"
+
+# The unit tests. They use fake clients, so no API key and no network
+# are necessary. Run `make setup` first.
+test:
+	.venv/bin/python -m pytest -q
 
 # Strict mode is set in the [tool.pyright] table of pyproject.toml.
 typecheck:

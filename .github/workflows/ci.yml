@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push to the same branch stops the run for the previous push.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      # markdownlint is run with bunx.
+      - uses: oven-sh/setup-bun@v2
+
+      # The virtual environment holds the SDKs and pytest.
+      - name: Set up the environment
+        run: make setup
+
+      - name: Lint and check types
+        run: make lint
+
+      # The tests use fake clients. No API key is set in this workflow.
+      - name: Test
+        run: make test

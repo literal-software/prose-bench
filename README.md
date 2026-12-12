@@ -233,6 +233,7 @@ Without a local build, only the tasks in `tasks.jsonl` are available.
   each of the others.
 - `adapters/`: the adapters for the Anthropic and OpenAI-style APIs,
   their base classes, and a template for a custom adapter.
+- `tests/`: the unit tests for the adapters.
 - `runs/`: the reports of completed runs.
 - `data/`: the downloaded corpora, the full task sets and the Pangram
   cache. This directory is not in the repository.
@@ -259,3 +260,11 @@ make lint
 ```
 
 This covers linting, formatting, file headers, types and markdown.
+
+```bash
+make test
+```
+
+This runs the unit tests in `tests/`. The model calls are replaced by
+fake clients, so no API key is necessary. Both commands are also run
+by the CI workflow on each push and pull request.

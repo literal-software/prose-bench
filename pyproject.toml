@@ -9,6 +9,7 @@ dependencies = []
 build = ["pyarrow>=15"]
 anthropic = ["anthropic"]
 openai = ["openai"]
+test = ["pytest"]
 
 # Python code here is indented with two spaces, set by `indent-width`.
 # A different indent fails `ruff check` (the E11x rules) and
@@ -62,6 +63,9 @@ indent-style = "space"
 # In strict mode, each value must have a known type and each `None`
 # must be handled.
 [tool.pyright]
-include = ["adapters", "bench", "build", "scripts"]
+include = ["adapters", "bench", "build", "scripts", "tests"]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
