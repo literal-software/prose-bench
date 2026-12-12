@@ -27,6 +27,42 @@ authors, because each task needs several pieces by one person. Edit and
 Continue tasks are built from every source. Each source is listed in
 [SOURCES.md](SOURCES.md) with its licence and citation.
 
+## Dataset size
+
+The public set has 147 tasks from 5 sources. 95 tasks are by a named
+author, with 92 authors in total, and 52 tasks have no author data.
+The text of 59 tasks is in the repository. The other 88 are stored as
+hashes and need a local build.
+
+| Source | Compose | Develop | Edit | Continue | Total | Text in the repository |
+| --- | --- | --- | --- | --- | --- | --- |
+| Reuters 50-50 | 14 | 14 | 4 | 4 | 36 | Yes |
+| Project Gutenberg | 9 | 9 | 5 | 0 | 23 | Yes |
+| Blog Authorship Corpus | 13 | 13 | 5 | 5 | 36 | No |
+| RAID, human rows | 0 | 0 | 20 | 20 | 40 | No |
+| ai-tech-articles | 0 | 0 | 6 | 6 | 12 | No |
+| Total | 36 | 36 | 40 | 35 | 147 | 59 |
+
+| Genre | Tasks |
+| --- | --- |
+| News | 49 |
+| Blog | 36 |
+| Essay | 15 |
+| Review | 15 |
+| Article | 12 |
+| Summary | 12 |
+| Fiction | 8 |
+
+| Track | Mean input words | Mean reference words | Reference range |
+| --- | --- | --- | --- |
+| Compose | 1,536 | 413 | 301 to 450 |
+| Develop | 1,543 | 420 | 305 to 452 |
+| Edit | 237 | 223 | 153 to 254 |
+| Continue | 186 | 228 | 162 to 256 |
+
+The Edit tasks are split across three operations: 15 tighten, 13
+clarify and 12 expand.
+
 ## Scoring system
 
 Four values are measured for each output:
@@ -99,9 +135,7 @@ Without a local build, only the tasks in `tasks.jsonl` are available.
 
 ## Status
 
-This is version 0. The public set has 147 tasks: 59 with their text in
-the repository, and 88 as hashes that need a local build. There is no
-private set.
+This is version 0. There is no private set.
 
 The first runs confirm that the runner works, but they are too small
 to compare systems. See
