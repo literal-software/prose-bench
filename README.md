@@ -29,39 +29,43 @@ Continue tasks are built from every source. Each source is listed in
 
 ## Dataset size
 
-The public set has 147 tasks from 5 sources. 95 tasks are by a named
-author, with 92 authors in total, and 52 tasks have no author data.
-The text of 59 tasks is in the repository. The other 88 are stored as
-hashes and need a local build.
+The public set has 472 tasks from 5 sources. 310 tasks are by a named
+author, with 184 authors in total, and 162 tasks have no author data.
+The text of 196 tasks is in the repository. The other 276 are stored
+as hashes and need a local build.
 
 | Source | Compose | Develop | Edit | Continue | Total | Text in the repository |
 | --- | --- | --- | --- | --- | --- | --- |
-| Reuters 50-50 | 14 | 14 | 4 | 4 | 36 | Yes |
-| Project Gutenberg | 9 | 9 | 5 | 0 | 23 | Yes |
-| Blog Authorship Corpus | 13 | 13 | 5 | 5 | 36 | No |
-| RAID, human rows | 0 | 0 | 20 | 20 | 40 | No |
-| ai-tech-articles | 0 | 0 | 6 | 6 | 12 | No |
-| Total | 36 | 36 | 40 | 35 | 147 | 59 |
+| Reuters 50-50 | 44 | 44 | 12 | 12 | 112 | Yes |
+| Project Gutenberg | 35 | 34 | 8 | 7 | 84 | Yes |
+| Blog Authorship Corpus | 41 | 41 | 16 | 16 | 114 | No |
+| RAID, human rows | 0 | 0 | 62 | 62 | 124 | No |
+| ai-tech-articles | 0 | 0 | 19 | 19 | 38 | No |
+| Total | 120 | 119 | 117 | 116 | 472 | 196 |
 
 | Genre | Tasks |
 | --- | --- |
-| News | 49 |
-| Blog | 36 |
-| Essay | 15 |
-| Review | 15 |
-| Article | 12 |
-| Summary | 12 |
-| Fiction | 8 |
+| News | 144 |
+| Blog | 114 |
+| Review | 62 |
+| Essay | 52 |
+| Article | 38 |
+| Fiction | 32 |
+| Summary | 30 |
 
 | Track | Mean input words | Mean reference words | Reference range |
 | --- | --- | --- | --- |
-| Compose | 1,536 | 413 | 301 to 450 |
-| Develop | 1,543 | 420 | 305 to 452 |
-| Edit | 237 | 223 | 153 to 254 |
-| Continue | 186 | 228 | 162 to 256 |
+| Compose | 1,501 | 413 | 259 to 463 |
+| Develop | 1,560 | 419 | 298 to 458 |
+| Edit | 236 | 226 | 148 to 254 |
+| Continue | 189 | 231 | 154 to 252 |
 
-The Edit tasks are split across three operations: 15 tighten, 13
-clarify and 12 expand.
+The Edit tasks are split across three operations: 41 tighten, 39
+clarify and 37 expand.
+
+An author can have more than one Compose or Develop task, each built
+from different pieces. No author has both a Compose or Develop task
+and an Edit or Continue task, and no document is used in two tasks.
 
 ## Scoring system
 
@@ -91,32 +95,72 @@ Discrimination is reported but not factored into the score.
 
 Python 3.11 is required. No other packages are needed.
 
+1. Clone the repository.
+
+   ```bash
+   git clone https://github.com/literal-software/prose-bench
+   ```
+
+2. Set the API keys. `PANGRAM_API_KEY` is used for the detector, and
+   `ANTHROPIC_API_KEY` for the judge. Both can also go in a dotenv file
+   named by `ENV_FILE`.
+
+3. Write an adapter for the model or agent under test. An adapter is
+   any command that reads one task as JSON on stdin and prints the
+   text for that task on stdout. Start from
+   [examples/adapter.py](examples/adapter.py).
+
+4. Run the benchmark on a sample of 5 tasks per track.
+
+   ```bash
+   python -m bench.run --system "cmd:python -m examples.adapter" \
+     --per-track 5 --label mine
+   ```
+
+5. Read the results. A table of scores per track is printed, and the
+   output and scores of every task are saved in `results/mine.json`.
+
+Omit `--per-track` to run every task.
+
+### Task format
+
+Each task passed to the adapter has an `id`, a `track`, a `genre` and
+an `input`. The fields of `input` depend on the track:
+
+| Track | Fields of `input` |
+| --- | --- |
+| Compose | `samples` (three pieces), `brief`, `target_words` |
+| Develop | `samples` (three pieces), `notes` (a list of sentences), `target_words` |
+| Edit | `passage`, `operation` (`tighten`, `clarify` or `expand`) |
+| Continue | `opening`, `target_words` |
+
+The adapter prints either the text alone or a JSON object,
+`{"text": "...", "usd": 0.01}`. The `usd` value is the cost of the
+call and is counted against `--max-usd`.
+
+### Other systems
+
+`--system` also takes two built-in values:
+
+- `bare:<model>`: each task is sent to an Anthropic model with one
+  short instruction. Use it as the baseline for a harness built on
+  that model.
+- `human`: the reference is returned as the output. This is the
+  control.
+
 ```bash
 python -m bench.run --system bare:claude-opus-5-5 --label opus
 ```
 
-```bash
-python -m bench.run --system human --per-track 6 --label control
-```
-
-`--system` names what to test:
-
-- `bare:<model>`: each task is sent to the model with one short
-  instruction.
-- `human`: the reference is returned as the output. This is the
-  control.
-- `cmd:<command>`: the command is run once for each task. The task is
-  passed as JSON on stdin, and the output text is read from stdout.
-  Use it to test a writing harness against the bare model.
-
-Set `ANTHROPIC_API_KEY` for a bare model and the judge, and
-`PANGRAM_API_KEY` for the detector. Both can also go in a dotenv file
-named by `ENV_FILE`.
+### Cost
 
 Each run costs money, capped by `--max-usd` for the model API and
-`--max-detector-usd` for Pangram. Pangram charges $0.05 per 100 words.
-To keep that low, only the first 250 words of an output are sent, and
-results are cached in `data/cache/` so no text is sent twice.
+`--max-detector-usd` for Pangram. Both default to $5. Pangram charges
+$0.05 per 100 words. To keep that low, only the first 250 words of an
+output are sent, and results are cached in `data/cache/` so no text is
+sent twice.
+
+Without a local build, only the tasks in `tasks.jsonl` are available.
 
 ## Repository layout
 
@@ -127,11 +171,10 @@ results are cached in `data/cache/` so no text is sent twice.
 - `tasks/public/`: the public task set. `tasks.jsonl` holds the tasks
   whose text can be redistributed, and `refs.jsonl` holds a hash for
   each of the others.
+- `examples/`: an example adapter.
 - `runs/`: the reports of completed runs.
 - `data/`: the downloaded corpora, the full task sets and the Pangram
   cache. This directory is not in the repository.
-
-Without a local build, only the tasks in `tasks.jsonl` are available.
 
 ## Status
 

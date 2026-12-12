@@ -1,9 +1,12 @@
 # First runs, 12 December 2026
 
-Three systems were run on tasks from the public set, version 0. The
-samples are small: 3 tasks per track for the control, and 6 tasks per
-track for each of the other two systems. The results confirm that the
-runner works, but they are too small to compare systems.
+Three systems were run on tasks from the first public set, which had
+147 tasks. The public set has since grown, and the task ids are
+different.
+
+The samples are small: 3 tasks per track for the control, and 6 tasks
+per track for each of the other two systems. The results confirm that
+the runner works, but they are too small to compare systems.
 
 The detector is Pangram 4.1, applied to the first 250 words of each
 output. The judge is `claude-opus-5-5`. An output passes if the detector
