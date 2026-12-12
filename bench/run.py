@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from bench.api import OverBudgetError, Spend
-from bench.common import Json, System, summary_of
+from bench.common import Json, System, json_lines, summary_of
 from bench.report import summarise, table
 from bench.score import detector, judge, novelty
 from bench.systems import resolve
@@ -59,7 +59,7 @@ def load_tasks(name: str) -> list[Json]:
   built = ROOT / "data" / "tasks" / f"{name}.jsonl"
   shipped = ROOT / "tasks" / name / "tasks.jsonl"
   path = built if built.exists() else shipped
-  tasks = [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+  tasks = json_lines(path.read_text("utf-8"))
 
   return [
     task

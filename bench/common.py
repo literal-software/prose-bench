@@ -14,11 +14,22 @@ from __future__ import annotations
 __author__ = "Literal Software"
 __copyright__ = "Copyright 2026"
 
+import json
 from collections.abc import Callable
 from typing import Any
 
 Json = dict[str, Any]
 System = Callable[[Json], str]
+
+
+def json_lines(text: str) -> list[Json]:
+  """
+  The records of a JSON Lines text.
+
+  Records are split at line feeds only. ``str.splitlines`` also splits
+  at characters such as U+2028, which can occur inside a text value.
+  """
+  return [json.loads(line) for line in text.split("\n") if line]
 
 
 def summary_of(doc: str | None) -> str:

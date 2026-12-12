@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 from bench.api import Spend, message
-from bench.common import summary_of
+from bench.common import json_lines, summary_of
 from build.make_tasks import BRIEFS, BUILT, load_briefs
 from build.text import digest
 
@@ -50,7 +50,7 @@ def main() -> int:
   args = parser.parse_args()
 
   built = Path(BUILT / f"{args.set}.jsonl").read_text("utf-8")
-  tasks = [json.loads(line) for line in built.splitlines()]
+  tasks = json_lines(built)
   known = load_briefs()
   spend = Spend(cap_usd=args.max_usd)
   written = 0

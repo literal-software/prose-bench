@@ -36,7 +36,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from bench.common import Json, summary_of
+from bench.common import Json, json_lines, summary_of
 from build.sources import blogs, c50, gutenberg, raid, tech
 from build.text import (
   Doc,
@@ -68,6 +68,8 @@ LOADERS: dict[str, Callable[[Path], Iterator[Doc]]] = {
 AUTHORED_MIX = {"c50": 14, "gutenberg": 13, "blogs": 13}
 DOCUMENT_MIX = {"raid": 20, "tech": 6, "c50": 4, "gutenberg": 5, "blogs": 5}
 TRACK_SIZE = 40
+DEFAULT_SIZE = 125
+AUTHORED_SHARE = 0.8
 
 SAMPLES_PER_AUTHOR = 3
 SAMPLE_WORDS = 500
@@ -91,8 +93,7 @@ def load_briefs() -> dict[str, str]:
 
   briefs: dict[str, str] = {}
 
-  for line in BRIEFS.read_text("utf-8").splitlines():
-    entry = json.loads(line)
+  for entry in json_lines(BRIEFS.read_text("utf-8")):
     briefs[entry["reference_sha256"]] = entry["brief"]
 
   return briefs
@@ -176,6 +177,42 @@ def spread(
           break
 
   return picked
+
+
+def piece_groups(
+  authors: dict[str, list[Doc]],
+  count: int,
+  rng: random.Random,
+) -> list[list[Doc]]:
+  """
+  Up to ``count`` groups of pieces, each by one author.
+
+  A group has one piece for the reference and the sample pieces for the
+  input. No piece is in two groups. The first group of every author is
+  taken before the second group of any author, so the tasks are spread
+  over as many authors as possible.
+  """
+  width = SAMPLES_PER_AUTHOR + 1
+  chunks: list[list[list[Doc]]] = []
+
+  for pieces in authors.values():
+    shuffled = rng.sample(pieces, len(pieces))
+    chunks.append([
+      shuffled[start : start + width]
+      for start in range(0, len(shuffled) - width + 1, width)
+    ])
+
+  groups: list[list[Doc]] = []
+  depth = 0
+
+  while len(groups) < count and any(len(own) > depth for own in chunks):
+    for own in chunks:
+      if len(own) > depth and len(groups) < count:
+        groups.append(own[depth])
+
+    depth += 1
+
+  return groups
 
 
 def authored_inputs(
@@ -333,28 +370,24 @@ def build(seed: str, size: int, sources: list[str]) -> list[Json]:
     used: set[str] = set()
 
     if source in authored:
-      groups = authors_with_pieces(docs, authored[source] * 2, rng)
-      names = list(groups)
-      used = set(names)
-      half = (len(names) + 1) // 2
-      composing = names[:half]
-      developing = names[half:]
+      wanted_groups = authored[source] * 2
+      named = len({doc.author for doc in docs if doc.author is not None})
+      limit = min(wanted_groups, int(named * AUTHORED_SHARE))
+      authors = authors_with_pieces(docs, limit, rng)
+      used = set(authors)
+      groups = piece_groups(authors, wanted_groups, rng)
 
-      tasks.extend(
-        compose_task(groups[name], rng, briefs) for name in composing
-      )
-      tasks.extend(develop_task(groups[name], rng) for name in developing)
+      tasks.extend(compose_task(group, rng, briefs) for group in groups[0::2])
+      tasks.extend(develop_task(group, rng) for group in groups[1::2])
 
     wanted = documents.get(source, 0)
     pool = spread(docs, wanted * 6, rng, used)
     edits = [
       task
-      for index, doc in enumerate(pool[: wanted * 3])
+      for index, doc in enumerate(pool[0::2])
       if (task := edit_task(doc, OPERATIONS[index % 3]))
     ]
-    continues = [
-      task for doc in pool[wanted * 3 :] if (task := continue_task(doc))
-    ]
+    continues = [task for doc in pool[1::2] if (task := continue_task(doc))]
     tasks.extend(edits[:wanted])
     tasks.extend(continues[:wanted])
 
@@ -404,7 +437,7 @@ def main() -> int:
   parser = argparse.ArgumentParser(description=summary_of(__doc__))
   parser.add_argument("--set", default="public")
   parser.add_argument("--seed", default="prose-bench-v0")
-  parser.add_argument("--size", type=int, default=TRACK_SIZE)
+  parser.add_argument("--size", type=int, default=DEFAULT_SIZE)
   parser.add_argument("--sources", default=",".join(LOADERS))
   parser.add_argument("--check", action="store_true")
   args = parser.parse_args()

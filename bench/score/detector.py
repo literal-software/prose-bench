@@ -36,7 +36,7 @@ import urllib.request
 from pathlib import Path
 
 from bench.api import OverBudgetError, Spend
-from bench.common import Json
+from bench.common import Json, json_lines
 from bench.env import secret
 
 BASE = "https://text.external-api.pangram.com"
@@ -78,8 +78,7 @@ def _cached() -> dict[str, Json]:
 
   found: dict[str, Json] = {}
 
-  for line in CACHE.read_text("utf-8").splitlines():
-    entry = json.loads(line)
+  for entry in json_lines(CACHE.read_text("utf-8")):
     found[entry["sha256"]] = entry
 
   return found

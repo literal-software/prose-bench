@@ -60,6 +60,6 @@ indent-style = "space"
 # In strict mode, each value must have a known type and each `None`
 # must be handled.
 [tool.pyright]
-include = ["bench", "build", "scripts"]
+include = ["bench", "build", "examples", "scripts"]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"
