@@ -38,6 +38,12 @@ TEXT_MIN_WORDS = 350
 TEXT_MAX_WORDS = 2500
 
 
+def is_kept(row: dict[str, str]) -> bool:
+  """Whether an essay is in the open part of the corpus with a good score."""
+  score = int(row["holistic_essay_score"] or 0)
+  return row["competition_set"] == PART and score >= SCORE_MIN
+
+
 def load(raw: Path) -> Iterator[Doc]:
   """The essays with a good score that are long enough to use."""
   csv.field_size_limit(sys.maxsize)
@@ -45,16 +51,15 @@ def load(raw: Path) -> Iterator[Doc]:
 
   with (raw / FILE).open(newline="", encoding="utf-8") as handle:
     for row in csv.DictReader(handle):
+      # The file has several rows for each essay. Use the first one.
       essay = row["essay_id_comp"]
-      kept = (
-        row["competition_set"] == PART
-        and int(row["holistic_essay_score"] or 0) >= SCORE_MIN
-      )
 
-      if essay in seen or not kept:
+      if essay in seen or not is_kept(row):
         continue
 
       seen.add(essay)
+
+      # Keep prose of a usable length.
       text = normalise(row["full_text"])
       in_range = TEXT_MIN_WORDS <= word_count(text) <= TEXT_MAX_WORDS
 

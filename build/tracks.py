@@ -14,6 +14,7 @@ __author__ = "Literal Software"
 __copyright__ = "Copyright 2026"
 
 import random
+from typing import Optional
 
 from bench.common import Json
 from build.text import Doc, Edit, cut, digest, take_words, units, word_count
@@ -45,6 +46,8 @@ def notes_from(
   """
   every = [sentence for _, sentence in units(reference)]
   keep = max(3, round(len(every) * share))
+
+  # Draw positions and sort them, so that the order does not change.
   chosen = sorted(rng.sample(range(len(every)), min(keep, len(every))))
   return [every[index] for index in chosen]
 
@@ -67,6 +70,7 @@ def record(
   ``credits`` is only present where a licence requires an attribution
   for each text.
   """
+  # An Edit task has no list of documents, so its revision is used.
   task: Json = {
     "track": track,
     "source": doc.source,
@@ -78,6 +82,8 @@ def record(
     "input": task_input,
     "reference": reference,
   }
+
+  # Add the attribution of each text in the task.
   credits = [item.credit for item in docs or [doc] if item.credit]
 
   if credits:
@@ -113,6 +119,8 @@ def compose_task(
   """
   held_out, samples = authored_inputs(group, rng)
   reference = take_words(held_out.text, REFERENCE_WORDS)
+
+  # The brief is empty until ``build.briefs`` writes one.
   task_input = {
     "samples": samples_of(samples),
     "brief": briefs.get(digest(reference)),
@@ -176,16 +184,19 @@ def edit_task(edit: Edit, operation: str) -> Json:
   return record("edit", edit, [], task_input, edit.after)
 
 
-def continue_task(doc: Doc) -> Json | None:
+def continue_task(doc: Doc) -> Optional[Json]:
   """
   A Continue task.
 
   The task is to continue a document from its opening. The text that
   followed is the reference.
   """
+  # Cut the opening, then the reference from the sentence after it.
   pieces = units(doc.text)
   opening, after = cut(pieces, 0, OPENING_WORDS)
   reference, _ = cut(pieces, after, CONTINUATION_WORDS)
+
+  # Refuse a document that is too short for the two parts.
   long_enough = (
     word_count(opening) >= OPENING_WORDS // 2
     and word_count(reference) >= PASSAGE_MIN_WORDS

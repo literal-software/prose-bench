@@ -79,41 +79,44 @@ def body_lines(text: str) -> list[str]:
   return kept
 
 
-def load(raw: Path) -> Iterator[Doc]:
-  """The articles in the year range that read as running prose."""
+def rows_of(path: Path) -> Iterator[Json]:
+  """The rows of the parquet file, read in batches."""
   import pyarrow.parquet as parquet
 
-  table = parquet.ParquetFile(raw / FILE)
-  columns = ["year", "url", "text"]
-
+  table = parquet.ParquetFile(path)
   batches = table.iter_batches(  # pyright: ignore[reportUnknownMemberType]
     batch_size=BATCH_ROWS,
-    columns=columns,
+    columns=["year", "url", "text"],
   )
 
   for batch in batches:
     rows: list[Json] = batch.to_pylist()
+    yield from rows
 
-    for row in rows:
-      year = row["year"]
 
-      if year is None or not YEAR_FIRST <= year <= YEAR_LAST:
-        continue
+def load(raw: Path) -> Iterator[Doc]:
+  """The articles in the year range that read as running prose."""
+  for row in rows_of(raw / FILE):
+    # Skip an article with no year, or from outside the year range.
+    year = row["year"]
 
-      text = normalise("\n\n".join(body_lines(row["text"] or "")))
-      size = word_count(text)
-      in_range = TEXT_MIN_WORDS <= size <= TEXT_MAX_WORDS
+    if year is None or not YEAR_FIRST <= year <= YEAR_LAST:
+      continue
 
-      if not in_range or not mostly_prose(text):
-        continue
+    # Keep the body, if it is prose of a usable length.
+    text = normalise("\n\n".join(body_lines(row["text"] or "")))
+    in_range = TEXT_MIN_WORDS <= word_count(text) <= TEXT_MAX_WORDS
 
-      yield Doc(
-        source="tech",
-        doc_id=row["url"],
-        author=None,
-        genre="article",
-        text=text,
-        licence=LICENCE,
-        shippable=False,
-        year=year,
-      )
+    if not in_range or not mostly_prose(text):
+      continue
+
+    yield Doc(
+      source="tech",
+      doc_id=row["url"],
+      author=None,
+      genre="article",
+      text=text,
+      licence=LICENCE,
+      shippable=False,
+      year=year,
+    )

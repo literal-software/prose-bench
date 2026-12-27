@@ -24,8 +24,10 @@ import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Optional
 from xml.etree import ElementTree
 
+from bench.common import Json
 from build.markup import URL, from_html
 from build.text import (
   SENTENCE_ENDS,
@@ -68,12 +70,13 @@ TEXT_MIN_WORDS = 300
 TEXT_MAX_WORDS = 3500
 
 
-def names_of(raw: Path) -> dict[int, str]:
+def bylines_of(raw: Path) -> dict[int, str]:
   """The byline of each post in the monthly feeds."""
   found: dict[int, str] = {}
 
   for path in sorted(raw.glob("feed-*.xml")):
     for item in ElementTree.fromstring(path.read_bytes().strip()).iter("item"):
+      # The id of the post is in the address that identifies the item.
       match = POST_ID.search(item.findtext("guid") or "")
       name = (item.findtext(CREATOR) or "").strip()
 
@@ -81,6 +84,25 @@ def names_of(raw: Path) -> dict[int, str]:
         found[int(match.group(1))] = name
 
   return found
+
+
+def posts_of(raw: Path) -> list[Json]:
+  """The posts of every page, in the order of the pages."""
+  return [
+    post
+    for path in sorted(raw.glob("posts-*.json"))
+    for post in json.loads(path.read_text("utf-8"))
+  ]
+
+
+def names_of(raw: Path, posts: list[Json]) -> dict[int, str]:
+  """The name of each author id, from the posts that have a byline."""
+  bylines = bylines_of(raw)
+  return {
+    post["author"]: bylines[post["id"]]
+    for post in posts
+    if post["id"] in bylines
+  }
 
 
 def is_caption(part: str) -> bool:
@@ -102,33 +124,36 @@ def prose_of(markup: str) -> str:
   return normalise("\n\n".join(kept))
 
 
+def report_of(markup: str) -> Optional[str]:
+  """The text of a post, or ``None`` when it is not a usable report."""
+  # Skip a post that is mostly quotations, or that is from another site.
+  if markup.count("<blockquote") > QUOTATIONS_MAX:
+    return None
+
+  if ELSEWHERE.search(from_html(markup)):
+    return None
+
+  # Keep prose of a usable length.
+  text = prose_of(markup)
+  in_range = TEXT_MIN_WORDS <= word_count(text) <= TEXT_MAX_WORDS
+  return text if in_range and mostly_prose(text) else None
+
+
 def load(raw: Path) -> Iterator[Doc]:
   """The reports that were written for Global Voices by one named person."""
-  posts = [
-    post
-    for path in sorted(raw.glob("posts-*.json"))
-    for post in json.loads(path.read_text("utf-8"))
-  ]
-  bylines = names_of(raw)
-  names = {
-    post["author"]: bylines[post["id"]]
-    for post in posts
-    if post["id"] in bylines
-  }
+  posts = posts_of(raw)
+  names = names_of(raw, posts)
 
   for post in posts:
+    # Skip a post by a team or by an author with no known name.
     name = names.get(post["author"])
-    markup = post["content"]["rendered"]
-    few_quotations = markup.count("<blockquote") <= QUOTATIONS_MAX
 
-    if not name or TEAM.search(name) or not few_quotations:
+    if not name or TEAM.search(name):
       continue
 
-    text = prose_of(markup)
-    in_range = TEXT_MIN_WORDS <= word_count(text) <= TEXT_MAX_WORDS
-    elsewhere = ELSEWHERE.search(from_html(markup)) is not None
+    text = report_of(post["content"]["rendered"])
 
-    if elsewhere or not in_range or not mostly_prose(text):
+    if text is None:
       continue
 
     title = html.unescape(post["title"]["rendered"])

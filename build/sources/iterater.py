@@ -57,6 +57,8 @@ def has_joined_words(before: str, after: str) -> bool:
   the two versions.
   """
   both = [words(before), words(after)]
+
+  # Join each two adjacent words, then look for a word that is the same.
   pairs = {
     first + second
     for tokens in both
@@ -66,37 +68,49 @@ def has_joined_words(before: str, after: str) -> bool:
   return any(token in pairs for tokens in both for token in tokens)
 
 
+def rows_of(raw: Path) -> Iterator[Json]:
+  """The rows of every file, in a fixed order."""
+  for part in PARTS:
+    for split in SPLITS:
+      yield from records(raw / f"{part}_{split}.json")
+
+
+def is_clean(row: Json) -> bool:
+  """Whether a row is from arXiv and has no formulas or joined words."""
+  before, after = row["before_revision"], row["after_revision"]
+  return (
+    ARXIV_ID.fullmatch(str(row["doc_id"])) is not None
+    and not MATH.search(before)
+    and not MATH.search(after)
+    and not has_joined_words(before, after)
+  )
+
+
 def load_edits(raw: Path) -> Iterator[Edit]:
   """Each revision of an arXiv abstract that has no formulas."""
   seen: set[str] = set()
 
-  for part in PARTS:
-    for split in SPLITS:
-      for row in records(raw / f"{part}_{split}.json"):
-        paper = str(row["doc_id"])
-        doc_id = f"arxiv/{paper}/v{row['revision_depth']}"
-        before, after = row["before_revision"], row["after_revision"]
-        plain = not MATH.search(before) and not MATH.search(after)
+  for row in rows_of(raw):
+    paper = str(row["doc_id"])
+    doc_id = f"arxiv/{paper}/v{row['revision_depth']}"
 
-        if not ARXIV_ID.fullmatch(paper) or doc_id in seen or not plain:
-          continue
+    # The files repeat some revisions, so each one is used one time.
+    if doc_id in seen or not is_clean(row):
+      continue
 
-        if has_joined_words(before, after):
-          continue
+    seen.add(doc_id)
+    intents = [edit.get("major_intent") for edit in row["edit_actions"]]
 
-        seen.add(doc_id)
-        intents = [edit.get("major_intent") for edit in row["edit_actions"]]
-
-        yield Edit(
-          source="iterater",
-          doc_id=doc_id,
-          author=None,
-          genre="abstract",
-          before=clean(before),
-          after=clean(after),
-          note="",
-          labels=tuple(intent for intent in intents if intent),
-          licence=LICENCE,
-          shippable=True,
-          credit=f"https://arxiv.org/abs/{paper}",
-        )
+    yield Edit(
+      source="iterater",
+      doc_id=doc_id,
+      author=None,
+      genre="abstract",
+      before=clean(row["before_revision"]),
+      after=clean(row["after_revision"]),
+      note="",
+      labels=tuple(intent for intent in intents if intent),
+      licence=LICENCE,
+      shippable=True,
+      credit=f"https://arxiv.org/abs/{paper}",
+    )

@@ -11,6 +11,7 @@ __copyright__ = "Copyright 2026"
 import html
 import re
 from html.parser import HTMLParser
+from typing import Optional
 
 SKIPPED_TAGS = frozenset({
   "blockquote", "figure", "figcaption", "script", "style", "table", "pre",
@@ -51,7 +52,7 @@ class Prose(HTMLParser):
   def handle_starttag(
     self,
     tag: str,
-    attrs: list[tuple[str, str | None]],
+    attrs: list[tuple[str, Optional[str]]],
   ) -> None:
     """Opens a paragraph or a part that is removed."""
     del attrs

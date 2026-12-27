@@ -31,7 +31,9 @@ from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
+from typing import Optional
 from xml.etree import ElementTree
 
 from build.markup import URL, from_markdown, has_structure
@@ -92,12 +94,25 @@ def rows(
     if process.stdout is None:
       raise RuntimeError(f"The output of bsdtar for {archive} is not open.")
 
+    # Each row of the file is one line, so the file is never all in memory.
     for line in process.stdout:
       if line.lstrip().startswith(b"<row ") and mark in line:
         yield ElementTree.fromstring(line).attrib
 
   if process.returncode != 0:
     raise RuntimeError(f"bsdtar did not read {name} from {archive}.")
+
+
+def revision_of(row: dict[str, str]) -> Revision:
+  """The revision in one row of the post history."""
+  return Revision(
+    post=row["PostId"],
+    user=row.get("UserId", ""),
+    year=int(row["CreationDate"][:4]),
+    text=row.get("Text", ""),
+    comment=row.get("Comment", ""),
+    licence=row.get("ContentLicense", ""),
+  )
 
 
 def own_revisions(archive: Path) -> dict[str, list[Revision]]:
@@ -110,30 +125,22 @@ def own_revisions(archive: Path) -> dict[str, list[Revision]]:
   closed: set[str] = set()
 
   for row in rows(archive, "PostHistory.xml"):
-    post = row["PostId"]
-
-    if row["PostHistoryTypeId"] not in BODY_TYPES or post in closed:
+    # Skip changes to titles and tags, and posts that are closed.
+    if row["PostHistoryTypeId"] not in BODY_TYPES or row["PostId"] in closed:
       continue
 
-    user = row.get("UserId", "")
-    year = int(row["CreationDate"][:4])
-    held = found[post]
-    by_owner = bool(user) and (not held or held[0].user == user)
+    revision = revision_of(row)
+    held = found[revision.post]
 
-    if not by_owner or year > YEAR_LAST:
-      closed.add(post)
-      continue
+    # Close the post at the first revision by another person or after
+    # the last year.
+    same_user = not held or held[0].user == revision.user
+    by_owner = bool(revision.user) and same_user
 
-    held.append(
-      Revision(
-        post=post,
-        user=user,
-        year=year,
-        text=row.get("Text", ""),
-        comment=row.get("Comment", ""),
-        licence=row.get("ContentLicense", ""),
-      )
-    )
+    if by_owner and revision.year <= YEAR_LAST:
+      held.append(revision)
+    else:
+      closed.add(revision.post)
 
   return found
 
@@ -174,24 +181,41 @@ def sites(raw: Path) -> dict[str, Site]:
     return dict(zip(order, pool.map(read, archives), strict=True))
 
 
+def prose_of(revision: Revision) -> Optional[str]:
+  """The text of a post, or ``None`` when it is not long, plain prose."""
+  if has_structure(revision.text):
+    return None
+
+  text = clean(revision.text)
+  in_range = TEXT_MIN_WORDS <= word_count(text) <= TEXT_MAX_WORDS
+  usable = in_range and mostly_prose(text) and not LEFTOVER.search(text)
+  return text if usable else None
+
+
+def posts_by_user(
+  history: dict[str, list[Revision]],
+) -> dict[str, list[tuple[Revision, str]]]:
+  """The last own revision of each prose post, grouped by user."""
+  posts: dict[str, list[tuple[Revision, str]]] = defaultdict(list)
+
+  for revisions in history.values():
+    if not revisions:
+      continue
+
+    last = revisions[-1]
+    text = prose_of(last)
+
+    if text is not None:
+      posts[last.user].append((last, text))
+
+  return posts
+
+
 def load(raw: Path) -> Iterator[Doc]:
   """The long prose posts of each person who wrote several of them."""
   for site, (names, history) in sites(raw).items():
-    posts: dict[str, list[tuple[Revision, str]]] = defaultdict(list)
-
-    for revisions in history.values():
-      if not revisions or has_structure(revisions[-1].text):
-        continue
-
-      last = revisions[-1]
-      text = clean(last.text)
-      size = word_count(text)
-      in_range = TEXT_MIN_WORDS <= size <= TEXT_MAX_WORDS
-
-      if in_range and mostly_prose(text) and not LEFTOVER.search(text):
-        posts[last.user].append((last, text))
-
-    for user, pieces in posts.items():
+    for user, pieces in posts_by_user(history).items():
+      # The licence requires a name, so a user with no name is skipped.
       if len(pieces) < AUTHOR_MIN_POSTS or not names.get(user):
         continue
 
@@ -213,8 +237,8 @@ def load_edits(raw: Path) -> Iterator[Edit]:
   """Each pair of consecutive revisions by the owner of a short post."""
   for site, (names, history) in sites(raw).items():
     for post, revisions in history.items():
-      for index in range(1, len(revisions)):
-        before, after = revisions[index - 1], revisions[index]
+      for index, (before, after) in enumerate(pairwise(revisions), start=1):
+        # Skip a user with no name, and a post that is not plain prose.
         named = names.get(after.user)
         plain = not has_structure(before.text) and not has_structure(after.text)
 

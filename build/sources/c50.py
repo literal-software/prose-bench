@@ -30,11 +30,13 @@ def load(raw: Path) -> Iterator[Doc]:
   """Every article in the archive, with the reporter who wrote it."""
   with zipfile.ZipFile(raw / ARCHIVE) as archive:
     for name in sorted(archive.namelist()):
+      # The path of an article is split/author/file.
       parts = name.split("/")
 
       if len(parts) != 3 or not parts[2].endswith(".txt"):
         continue
 
+      # Each line of the file is one paragraph.
       split, author, filename = parts
       body = archive.read(name).decode("utf-8", "replace")
       lines = html.unescape(body).replace("\r", "").split("\n")

@@ -38,11 +38,13 @@ def load(raw: Path) -> Iterator[Doc]:
     if path.suffix not in SUFFIXES:
       continue
 
+    # Remove the markup and the headings, and keep long prose.
     text = without_headings(normalise(from_markdown(path.read_text("utf-8"))))
 
     if word_count(text) < TEXT_MIN_WORDS or not mostly_prose(text):
       continue
 
+    # The name of the folder is the author.
     yield Doc(
       source="own",
       doc_id=f"{path.parent.name}/{path.name}",

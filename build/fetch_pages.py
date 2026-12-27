@@ -65,12 +65,14 @@ def page(url: str, target: Path, delay_s: int) -> bool:
       with urllib.request.urlopen(request, timeout=TIMEOUT_S) as reply:
         target.write_bytes(reply.read())
     except urllib.error.HTTPError as error:
+      # These codes mean that there are no more pages.
       if error.code in {400, 404}:
         return False
 
       if attempt == ATTEMPTS:
         raise
     except OSError:
+      # Try again after a network error, until the last attempt.
       if attempt == ATTEMPTS:
         raise
     else:
@@ -81,6 +83,37 @@ def page(url: str, target: Path, delay_s: int) -> bool:
   return False
 
 
+def voices_url(year: int, number: int) -> str:
+  """The address of one page of the posts of a year, in a fixed order."""
+  query = urllib.parse.urlencode({
+    "per_page": VOICES_PAGE,
+    "page": number,
+    "orderby": "id",
+    "order": "asc",
+    "after": f"{year}-01-01T00:00:00",
+    "before": f"{year + 1}-01-01T00:00:00",
+    "_fields": VOICES_FIELDS,
+  })
+  return f"{VOICES}/wp-json/wp/v2/posts?{query}"
+
+
+def voices_posts(folder: Path, year: int) -> None:
+  """Every page of the posts of one year."""
+  number = 1
+
+  while True:
+    target = folder / f"posts-{year}-{number:02d}.json"
+
+    if not page(voices_url(year, number), target, VOICES_DELAY_S):
+      break
+
+    # A page that is not full is the last one.
+    if len(json.loads(target.read_text("utf-8"))) < VOICES_PAGE:
+      break
+
+    number += 1
+
+
 def global_voices(folder: Path) -> None:
   """
   The posts of each year, and one feed page for each month.
@@ -89,60 +122,45 @@ def global_voices(folder: Path) -> None:
   name for each post, so the two are joined by the loader.
   """
   for year in VOICES_YEARS:
-    number = 1
-
-    while True:
-      query = urllib.parse.urlencode({
-        "per_page": VOICES_PAGE,
-        "page": number,
-        "orderby": "id",
-        "order": "asc",
-        "after": f"{year}-01-01T00:00:00",
-        "before": f"{year + 1}-01-01T00:00:00",
-        "_fields": VOICES_FIELDS,
-      })
-      target = folder / f"posts-{year}-{number:02d}.json"
-      url = f"{VOICES}/wp-json/wp/v2/posts?{query}"
-
-      if not page(url, target, VOICES_DELAY_S):
-        break
-
-      if len(json.loads(target.read_text("utf-8"))) < VOICES_PAGE:
-        break
-
-      number += 1
+    voices_posts(folder, year)
 
     for month in range(1, 13):
       url = f"{VOICES}/{year}/{month:02d}/feed/"
       page(url, folder / f"feed-{year}-{month:02d}.xml", VOICES_DELAY_S)
 
 
+def plos_url(start: int) -> str:
+  """The address of the page of articles that begins at ``start``."""
+  types = " OR ".join(f'"{name}"' for name in PLOS_TYPES)
+  query = urllib.parse.urlencode({
+    "q": (
+      "doc_type:full AND publication_date:"
+      "[2004-01-01T00:00:00Z TO 2021-12-31T00:00:00Z]"
+    ),
+    "fq": f"article_type:({types})",
+    "fl": (
+      "id,title_display,author_display,article_type,publication_date,"
+      "copyright,body"
+    ),
+    "sort": "id asc",
+    "rows": PLOS_PAGE,
+    "start": start,
+    "wt": "json",
+  })
+  return f"{PLOS}?{query}"
+
+
 def plos(folder: Path) -> None:
   """The essays, perspectives and other opinion articles up to 2021."""
-  types = " OR ".join(f'"{name}"' for name in PLOS_TYPES)
   start = 0
 
   while True:
-    query = urllib.parse.urlencode({
-      "q": (
-        "doc_type:full AND publication_date:"
-        "[2004-01-01T00:00:00Z TO 2021-12-31T00:00:00Z]"
-      ),
-      "fq": f"article_type:({types})",
-      "fl": (
-        "id,title_display,author_display,article_type,publication_date,"
-        "copyright,body"
-      ),
-      "sort": "id asc",
-      "rows": PLOS_PAGE,
-      "start": start,
-      "wt": "json",
-    })
     target = folder / f"articles-{start:05d}.json"
 
-    if not page(f"{PLOS}?{query}", target, PLOS_DELAY_S):
+    if not page(plos_url(start), target, PLOS_DELAY_S):
       break
 
+    # Stop when the page has the last article of the search.
     found = json.loads(target.read_text("utf-8"))["response"]
 
     if start + PLOS_PAGE >= found["numFound"]:

@@ -69,47 +69,62 @@ def clean(page: str) -> str:
   return BROKEN_WORD.sub(r"\1\2", text).strip()
 
 
-def volumes(path: Path, project: str) -> dict[str, list[str]]:
-  """The pages of each volume in a series, in their order."""
+def rows_of(path: Path) -> Iterator[Json]:
+  """The rows of the one CSV file in an archive."""
   csv.field_size_limit(sys.maxsize)
-  found: dict[str, list[tuple[int, str]]] = defaultdict(list)
 
   with zipfile.ZipFile(path) as archive:
     name = next(item for item in archive.namelist() if item.endswith(".csv"))
 
     with archive.open(name) as handle:
-      rows: Iterator[Json] = csv.DictReader(
-        io.TextIOWrapper(handle, "utf-8-sig")
-      )
+      yield from csv.DictReader(io.TextIOWrapper(handle, "utf-8-sig"))
 
-      for row in rows:
-        wanted = row["Project"].startswith(project)
 
-        if wanted and row["AssetStatus"] == DONE:
-          number = int(row["Asset"].rsplit("-", 1)[1])
-          found[row["ItemId"]].append((number, clean(row["Transcription"])))
+def volumes(path: Path, project: str) -> dict[str, list[str]]:
+  """The pages of each volume in a series, in their order."""
+  found: dict[str, list[tuple[int, str]]] = defaultdict(list)
 
+  # Collect the finished pages of the series, with their page numbers.
+  for row in rows_of(path):
+    wanted = row["Project"].startswith(project)
+
+    if wanted and row["AssetStatus"] == DONE:
+      number = int(row["Asset"].rsplit("-", 1)[1])
+      found[row["ItemId"]].append((number, clean(row["Transcription"])))
+
+  # Sort the pages by number, and then remove the numbers.
   return {
     volume: [page for _, page in sorted(pages)]
     for volume, pages in sorted(found.items())
   }
 
 
+def pieces_of(pages: list[str]) -> Iterator[tuple[int, str]]:
+  """
+  The pieces that a volume is cut into, with their numbers.
+
+  A piece that is too short or is not prose is left out, and its number
+  is not used again.
+  """
+  sentences = units(normalise("\n".join(page for page in pages if page)))
+  start = 0
+  index = 0
+
+  while start < len(sentences):
+    # The sizes are used in turn, so a volume has short and long pieces.
+    limit = PIECE_WORDS[index % len(PIECE_WORDS)]
+    text, start = cut(sentences, start, limit)
+    index += 1
+
+    if word_count(text) >= PIECE_MIN_WORDS and mostly_prose(text):
+      yield index, text
+
+
 def load(raw: Path) -> Iterator[Doc]:
   """The pieces of each volume by one of the five writers."""
   for archive, project, author, genre in SERIES:
     for volume, pages in volumes(raw / archive, project).items():
-      pieces = units(normalise("\n".join(page for page in pages if page)))
-      start = 0
-      index = 0
-
-      while start < len(pieces):
-        text, start = cut(pieces, start, PIECE_WORDS[index % len(PIECE_WORDS)])
-        index += 1
-
-        if word_count(text) < PIECE_MIN_WORDS or not mostly_prose(text):
-          continue
-
+      for index, text in pieces_of(pages):
         yield Doc(
           source="loc",
           doc_id=f"{volume}/{index:03d}",

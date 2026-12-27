@@ -106,14 +106,12 @@ PUBLIC_SOURCES = tuple(
   if source not in PRIVATE_SOURCES
 )
 
-# The sources of the first public set. Their documents are drawn in the
-# same order as before, so that their tasks and ids do not change when a
-# source or a track is added.
+# The sources of the first public set. Their documents are always drawn
+# in the same order, so that their tasks and ids do not change.
 FIRST_SOURCES = {"c50", "gutenberg", "blogs", "raid", "tech"}
 
-# The number of tasks from each source for a track size of 40. Compose,
-# Develop and Longform tasks need several pieces by one author, so they
-# are only built from sources that name their authors.
+# The number of tasks from each source for a track size of 40. Only a
+# source that names its authors has Compose, Develop or Longform tasks.
 AUTHORED_MIX = {
   "c50": 14,
   "gutenberg": 13,
@@ -174,9 +172,11 @@ def load_briefs(name: str) -> dict[str, str]:
   """The briefs from ``build.briefs``, keyed by the hash of each reference."""
   path = briefs_path(name)
 
+  # A new set has no file until its briefs are written.
   if not path.exists():
     return {}
 
+  # When a reference has two briefs, the last one is used.
   briefs: dict[str, str] = {}
 
   for entry in json_lines(path.read_text("utf-8")):
@@ -210,6 +210,29 @@ def longform_tasks(
   return [longform_task(group, rng) for group in groups]
 
 
+def author_limit(docs: list[Doc], wanted: int) -> int:
+  """The most authors of a source that Compose and Develop tasks can use."""
+  named = len({doc.author for doc in docs if doc.author is not None})
+  return min(wanted, int(named * AUTHORED_SHARE))
+
+
+def authored_tasks(
+  groups: list[list[Doc]],
+  rng: random.Random,
+  briefs: dict[str, str],
+) -> list[Json]:
+  """Compose tasks from the even groups, and Develop tasks from the odd."""
+  composes = [compose_task(group, rng, briefs) for group in groups[0::2]]
+  develops = [develop_task(group, rng) for group in groups[1::2]]
+  return composes + develops
+
+
+def continue_tasks(pool: list[Doc], count: int) -> list[Json]:
+  """Up to ``count`` Continue tasks, from the first documents that fit."""
+  tasks = [task for doc in pool if (task := continue_task(doc))]
+  return tasks[:count]
+
+
 def first_tasks(
   source: str,
   docs: list[Doc],
@@ -223,27 +246,77 @@ def first_tasks(
   Half of ``pool`` was used for the Edit tasks of that set. The half is
   still drawn and left out, so that the Continue tasks do not change.
   """
-  tasks: list[Json] = []
   rng = random.Random(f"{seed}/{source}")
+  tasks: list[Json] = []
   used: set[str] = set()
+
+  # Make the Compose and Develop tasks, if the source names its authors.
   wanted = scaled(AUTHORED_MIX, source, size) * 2
 
   if wanted:
-    named = len({doc.author for doc in docs if doc.author is not None})
-    limit = min(wanted, int(named * AUTHORED_SHARE))
+    limit = author_limit(docs, wanted)
     authors = authors_with_pieces(docs, limit, rng)
     used = set(authors)
     groups = piece_groups(authors, wanted, rng)
+    tasks.extend(authored_tasks(groups, rng, briefs))
 
-    tasks.extend(compose_task(group, rng, briefs) for group in groups[0::2])
-    tasks.extend(develop_task(group, rng) for group in groups[1::2])
-
+  # Make the Continue tasks from authors that have no other task.
   count = scaled(DOCUMENT_MIX, source, size)
   pool = spread(docs, count * 6, rng, used)
-  continues = [task for doc in pool[1::2] if (task := continue_task(doc))]
-  tasks.extend(continues[:count])
+  return tasks + continue_tasks(pool[1::2], count)
 
-  return tasks
+
+def later_authored_tasks(
+  source: str,
+  docs: list[Doc],
+  longform: list[Json],
+  wanted: int,
+  rng: random.Random,
+  briefs: dict[str, str],
+) -> tuple[list[Json], set[str]]:
+  """
+  The Compose and Develop tasks from a later source, and their authors.
+
+  The authors of the Longform tasks are used again before new ones, so
+  that authors are left for the Edit and Continue tasks.
+  """
+  # Leave out the documents that a Longform task has.
+  used = {task["author"] for task in longform}
+  taken = documents_of(longform)
+  left = [doc for doc in docs if doc.doc_id not in taken]
+
+  # Draw the authors of the Longform tasks first, then new authors.
+  limit = author_limit(docs, wanted)
+  known = [doc for doc in left if doc.author in used]
+  others = [doc for doc in left if doc.author not in used]
+  authors = authors_with_pieces(known, limit, rng)
+  authors |= authors_with_pieces(others, limit - len(used), rng)
+
+  # Shuffle the groups, so that both tracks get a mix of authors.
+  most = None if source in PRIVATE_SOURCES else AUTHOR_TASKS_MAX
+  groups = piece_groups(authors, wanted, rng, most)
+  rng.shuffle(groups)
+  return authored_tasks(groups, rng, briefs), set(authors)
+
+
+def edit_tasks(
+  edits: Iterator[Edit],
+  each: int,
+  rng: random.Random,
+  used: set[str],
+) -> tuple[list[Json], set[str]]:
+  """The Edit tasks, ``each`` for every operation, and their authors."""
+  # Do not read the revisions of a source that has no Edit tasks.
+  if not each:
+    return [], set()
+
+  # Pick revisions by authors that have no other task.
+  counts: dict[str, int] = dict.fromkeys(OPERATIONS, each)
+  picked = pick_edits(edits, counts, rng, used)
+
+  tasks = [edit_task(edit, operation) for operation, edit in picked]
+  authors = {edit.author for _, edit in picked if edit.author is not None}
+  return tasks, authors
 
 
 def later_tasks(
@@ -262,42 +335,31 @@ def later_tasks(
   rng = random.Random(f"{seed}/{source}")
   count = scaled(LONGFORM_MIX, source, size)
   tasks = longform_tasks(source, docs, count, seed)
-  used = {task["author"] for task in tasks}
-  taken = documents_of(tasks)
+  used: set[str] = {task["author"] for task in tasks}
 
+  # Make the Compose and Develop tasks, if the source names its authors.
   wanted = scaled(AUTHORED_MIX, source, size) * 2
 
   if wanted:
-    left = [doc for doc in docs if doc.doc_id not in taken]
-    named = len({doc.author for doc in docs if doc.author is not None})
-    limit = min(wanted, int(named * AUTHORED_SHARE))
-    # The authors of the Longform tasks are used again before new ones,
-    # so that authors are left for the Edit and Continue tasks.
-    known = [doc for doc in left if doc.author in used]
-    others = [doc for doc in left if doc.author not in used]
-    authors = authors_with_pieces(known, limit, rng)
-    authors |= authors_with_pieces(others, limit - len(used), rng)
-    used |= set(authors)
-    most = None if source in PRIVATE_SOURCES else AUTHOR_TASKS_MAX
-    groups = piece_groups(authors, wanted, rng, most)
-    rng.shuffle(groups)
+    authored, authors = later_authored_tasks(
+      source, docs, tasks, wanted, rng, briefs
+    )
+    tasks.extend(authored)
+    used |= authors
 
-    tasks.extend(compose_task(group, rng, briefs) for group in groups[0::2])
-    tasks.extend(develop_task(group, rng) for group in groups[1::2])
-
+  # Make the Edit tasks from the revisions of other authors.
   each = scaled(EDIT_MIX, source, size)
-  counts: dict[str, int] = dict.fromkeys(OPERATIONS, each)
-  picked = pick_edits(edits, counts, rng, used) if each else []
-  tasks.extend(edit_task(edit, operation) for operation, edit in picked)
-  used |= {edit.author for _, edit in picked if edit.author is not None}
+  edited, authors = edit_tasks(edits, each, rng, used)
+  tasks.extend(edited)
+  used |= authors
 
+  # Make the Continue tasks, with one document from each author. The
+  # private set has too few authors for this limit.
   count = scaled(DOCUMENT_MIX, source, size)
-  # The private set has too few authors for one document from each.
   private = source in PRIVATE_SOURCES
   spare = docs if private else one_per_author(docs, rng)
   pool = spread(spare, count * 3, rng, used)
-  continues = [task for doc in pool if (task := continue_task(doc))]
-  return tasks + continues[:count]
+  return tasks + continue_tasks(pool, count)
 
 
 def tasks_from(
@@ -307,10 +369,12 @@ def tasks_from(
   briefs: dict[str, str],
 ) -> list[Json]:
   """The tasks from one source."""
+  # Read the documents. A source can also have only revisions.
   folder = RAW / source
   docs = list(LOADERS[source](folder)) if source in LOADERS else []
   print(f"{source}: {len(docs):,} documents", file=sys.stderr)
 
+  # The first sources keep the steps that made their tasks.
   if source in FIRST_SOURCES:
     return first_tasks(source, docs, size, seed, briefs)
 
@@ -318,10 +382,22 @@ def tasks_from(
   return later_tasks(source, docs, edits, size, seed, briefs)
 
 
+def assign_ids(tasks: list[Json]) -> None:
+  """Numbers the tasks of each track and source, in their order."""
+  counters: dict[tuple[str, str], int] = defaultdict(int)
+
+  for task in tasks:
+    key = (task["track"], task["source"])
+    counters[key] += 1
+    task["id"] = f"{task['track']}-{task['source']}-{counters[key]:03d}"
+
+
 def build(name: str, seed: str, size: int, sources: list[str]) -> list[Json]:
   """Every task of a set, in a fixed order and with ids assigned."""
   briefs = load_briefs(name)
 
+  # Build each source in its own process. The order of the results is
+  # the order of ``sources``.
   with ProcessPoolExecutor() as pool:
     groups = list(
       pool.map(
@@ -334,13 +410,7 @@ def build(name: str, seed: str, size: int, sources: list[str]) -> list[Json]:
     )
 
   tasks = [task for group in groups for task in group]
-  counters: dict[tuple[str, str], int] = defaultdict(int)
-
-  for task in tasks:
-    key = (task["track"], task["source"])
-    counters[key] += 1
-    task["id"] = f"{task['track']}-{task['source']}-{counters[key]:03d}"
-
+  assign_ids(tasks)
   return sorted(tasks, key=lambda task: task["id"])
 
 
@@ -375,45 +445,27 @@ def lines(records: list[Json]) -> str:
   )
 
 
-def main() -> int:
-  """Runs the command."""
+def parser_of() -> argparse.ArgumentParser:
+  """The options of the command."""
   parser = argparse.ArgumentParser(description=summary_of(__doc__))
   parser.add_argument("--set", default=PUBLIC)
   parser.add_argument("--seed", default="prose-bench-v0")
   parser.add_argument("--size", type=int, default=DEFAULT_SIZE)
   parser.add_argument("--sources")
   parser.add_argument("--check", action="store_true")
-  args = parser.parse_args()
+  return parser
 
-  public = args.set == PUBLIC
-  default = PUBLIC_SOURCES if public else PRIVATE_SOURCES
-  sources = args.sources.split(",") if args.sources else list(default)
 
-  if public and set(sources) & set(PRIVATE_SOURCES):
-    parser.error("The public set cannot use a source of the private set.")
+def check(withheld: list[Json], folder: Path) -> int:
+  """Compares the committed references with a new build."""
+  committed = (folder / "refs.jsonl").read_text("utf-8")
+  same = committed == lines(withheld)
+  print(MATCH if same else MISMATCH)
+  return 0 if same else 1
 
-  if args.check and not public:
-    parser.error("--check is only for the public set.")
 
-  tasks = build(args.set, args.seed, args.size, sources)
-  shipped = [task for task in tasks if task["shippable"]]
-  withheld = [reference_of(task) for task in tasks if not task["shippable"]]
-  folder = ROOT / "tasks" / PUBLIC
-
-  if args.check:
-    committed = (folder / "refs.jsonl").read_text("utf-8")
-    same = committed == lines(withheld)
-    print(MATCH if same else MISMATCH)
-    return 0 if same else 1
-
-  BUILT.mkdir(parents=True, exist_ok=True)
-  (BUILT / f"{args.set}.jsonl").write_text(lines(tasks), "utf-8")
-
-  if public:
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "tasks.jsonl").write_text(lines(shipped), "utf-8")
-    (folder / "refs.jsonl").write_text(lines(withheld), "utf-8")
-
+def print_summary(tasks: list[Json], shipped: list[Json]) -> None:
+  """Prints the size of a set and the number of briefs that it needs."""
   pending = sum(
     task["track"] == "compose" and task["input"]["brief"] is None
     for task in tasks
@@ -422,6 +474,45 @@ def main() -> int:
     f"{len(tasks)} tasks. {len(shipped)} have text that can be "
     f"redistributed, and {pending} do not have a brief."
   )
+
+
+def main() -> int:
+  """Runs the command."""
+  parser = parser_of()
+  args = parser.parse_args()
+
+  # Use the sources of the set, unless the command names others.
+  public = args.set == PUBLIC
+  default = PUBLIC_SOURCES if public else PRIVATE_SOURCES
+  sources = args.sources.split(",") if args.sources else list(default)
+
+  # Refuse options that would mix the private and the public set.
+  if public and set(sources) & set(PRIVATE_SOURCES):
+    parser.error("The public set cannot use a source of the private set.")
+
+  if args.check and not public:
+    parser.error("--check is only for the public set.")
+
+  # Build the set, and separate the text that cannot be redistributed.
+  tasks = build(args.set, args.seed, args.size, sources)
+  shipped = [task for task in tasks if task["shippable"]]
+  withheld = [reference_of(task) for task in tasks if not task["shippable"]]
+  folder = ROOT / "tasks" / PUBLIC
+
+  if args.check:
+    return check(withheld, folder)
+
+  # Write the full set below ``data/``, which git ignores.
+  BUILT.mkdir(parents=True, exist_ok=True)
+  (BUILT / f"{args.set}.jsonl").write_text(lines(tasks), "utf-8")
+
+  # Write only the public set to the repository.
+  if public:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "tasks.jsonl").write_text(lines(shipped), "utf-8")
+    (folder / "refs.jsonl").write_text(lines(withheld), "utf-8")
+
+  print_summary(tasks, shipped)
   return 0
 
 

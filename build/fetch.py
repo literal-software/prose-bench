@@ -26,6 +26,7 @@ import tomllib
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from typing import Optional
 
 from build.fetch_pages import TIMEOUT_S, USER_AGENT, global_voices, plos
 
@@ -133,7 +134,7 @@ def gutenberg_files() -> list[tuple[str, str]]:
   return files
 
 
-def remote_size(url: str) -> int | None:
+def remote_size(url: str) -> Optional[int]:
   """
   The size that the server reports for a URL.
 
@@ -145,6 +146,7 @@ def remote_size(url: str) -> int | None:
     headers={"User-Agent": USER_AGENT},
   )
 
+  # Some servers refuse a HEAD request. The size is then not known.
   try:
     with urllib.request.urlopen(request, timeout=TIMEOUT_S) as reply:
       length = reply.headers.get("Content-Length")
@@ -154,16 +156,8 @@ def remote_size(url: str) -> int | None:
   return int(length) if length else None
 
 
-def download(url: str, target: Path) -> str:
-  """Fetches one file, unless a complete copy is already on disk."""
-  size = remote_size(url)
-
-  held = target.stat().st_size if target.exists() else 0
-
-  if held > 0 and (size is None or held == size):
-    return "kept"
-
-  partial = target.with_suffix(target.suffix + ".part")
+def save(url: str, target: Path) -> None:
+  """Writes the reply of a URL to a file, one chunk at a time."""
   request = urllib.request.Request(
     url,
     headers={"User-Agent": USER_AGENT},
@@ -171,16 +165,25 @@ def download(url: str, target: Path) -> str:
 
   with (
     urllib.request.urlopen(request, timeout=TIMEOUT_S) as reply,
-    partial.open("wb") as out,
+    target.open("wb") as out,
   ):
-    while True:
-      chunk = reply.read(CHUNK)
-
-      if not chunk:
-        break
-
+    while chunk := reply.read(CHUNK):
       out.write(chunk)
 
+
+def download(url: str, target: Path) -> str:
+  """Fetches one file, unless a complete copy is already on disk."""
+  # Keep the copy on disk if its size is correct or cannot be checked.
+  size = remote_size(url)
+  held = target.stat().st_size if target.exists() else 0
+
+  if held > 0 and (size is None or held == size):
+    return "kept"
+
+  # Write to a partial file first, so that a download that stops early
+  # does not look complete.
+  partial = target.with_suffix(target.suffix + ".part")
+  save(url, partial)
   partial.replace(target)
   return "fetched"
 
@@ -190,11 +193,13 @@ def fetch(source: str) -> None:
   folder = RAW / source
   folder.mkdir(parents=True, exist_ok=True)
 
+  # A source with an API is fetched page by page.
   if source in PAGED:
     PAGED[source](folder)
     print(f"{source}: {len(list(folder.iterdir()))} pages", flush=True)
     return
 
+  # The other sources have a fixed list of files.
   files = gutenberg_files() if source == "gutenberg" else FILES[source]
 
   for url, name in files:
@@ -205,10 +210,12 @@ def fetch(source: str) -> None:
 
 def main(argv: list[str]) -> int:
   """Runs the command."""
+  # ``all`` does not include the sources of the private set.
   known = [*FILES, *PAGED, "gutenberg"]
   public = [source for source in known if source not in PRIVATE]
   wanted = public if argv == ["all"] else argv
 
+  # Check every name before the first download.
   for source in wanted:
     if source not in known:
       print(f"{source} is not a known source. Use one of: {', '.join(known)}.")

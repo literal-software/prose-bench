@@ -22,6 +22,7 @@ import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Optional
 
 from bench.common import Json
 from build.markup import URL
@@ -67,7 +68,9 @@ def dropped(part: str) -> bool:
 
 def clean(body: str) -> str:
   """The paragraphs of an article, without citations and captions."""
+  # Remove the citations and the space that each one leaves.
   text = SPACE_BEFORE.sub(r"\1", POINTER.sub("", CITATION.sub("", body)))
+
   parts = [part for part in GAP.split(text) if not dropped(part)]
   return without_headings(normalise("\n\n".join(parts)))
 
@@ -77,14 +80,16 @@ def key_of(name: str) -> str:
   return " ".join(INITIAL.sub("", name).split())
 
 
-def article(row: Json) -> Doc | None:
+def article(row: Json) -> Optional[Doc]:
   """One article, or ``None`` when it cannot be used."""
+  # The article must have one person as its author and an open licence.
   authors: list[str] = row.get("author_display", [])
   allowed = OPEN.search(row.get("copyright", "")) is not None
 
   if len(authors) != 1 or TEAM.search(authors[0]) or not allowed:
     return None
 
+  # Keep prose of a usable length.
   text = clean(row.get("body", ""))
   in_range = TEXT_MIN_WORDS <= word_count(text) <= TEXT_MAX_WORDS
 

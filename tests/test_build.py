@@ -152,6 +152,7 @@ def test_remark_is_not_an_edit() -> None:
 
 def test_one_edit_for_each_author() -> None:
   """An author has one Edit task at most, and none if already used."""
+  # The first author has two revisions, and the last one is already used.
   edits = [
     edit(BEFORE, TIGHTENED, author="site/1"),
     edit(BEFORE, TIGHTENED.replace("Then ", ""), author="site/1"),
@@ -164,12 +165,14 @@ def test_one_edit_for_each_author() -> None:
 
 def test_longform_needs_a_long_piece() -> None:
   """An author with only short pieces has no Longform task."""
+  # One author has only short pieces. The other has one long piece.
   docs = [doc("short", index, 40) for index in range(6)]
   docs += [doc("long", index, 40) for index in range(3)]
   docs.append(doc("long", 9, 200))
   groups = longform_groups(docs, 5, random.Random(1))
   assert [group[0].doc_id for group in groups] == ["long/9"]
 
+  # The reference is in the length range, and the notes are a fifth of it.
   task = longform_task(groups[0], random.Random(1))
   size = word_count(task["reference"])
   assert LONGFORM_MIN_WORDS <= size <= LONGFORM_WORDS
@@ -184,6 +187,7 @@ def test_private_set_is_not_written_to_the_repository(
   """A set with another name is only written below ``data/``."""
   task: Json = {"id": "x", "track": "develop", "shippable": True}
 
+  # Replace the build with one task, and the folders with a temporary one.
   def built(*_: object) -> list[Json]:
     return [task]
 
@@ -192,6 +196,7 @@ def test_private_set_is_not_written_to_the_repository(
   monkeypatch.setattr(make_tasks, "build", built)
   monkeypatch.setattr(sys, "argv", ["make_tasks", "--set", "private"])
 
+  # The command writes one file, and it is not below ``tasks/``.
   assert make_tasks.main() == 0
   files = [path for path in tmp_path.rglob("*") if path.is_file()]
   assert files == [tmp_path / "data" / "tasks" / "private.jsonl"]
@@ -221,6 +226,7 @@ def test_authors_are_in_one_group_of_tracks() -> None:
   """No author has a task with samples and also an Edit or Continue task."""
   groups: dict[tuple[str, str], set[bool]] = defaultdict(set)
 
+  # Record which of the two kinds of track each author is in.
   for task in committed("tasks.jsonl"):
     if task["author"] is not None:
       authored = task["track"] in AUTHORED_TRACKS
@@ -231,10 +237,13 @@ def test_authors_are_in_one_group_of_tracks() -> None:
 
 def test_committed_text_can_be_redistributed() -> None:
   """The text in the repository is only from sources that permit it."""
+  # Every licence must be open, with no non-commercial terms.
   tasks = committed("tasks.jsonl")
   open_licence = ("CC BY", "CC0", "Public domain")
   assert all(task["licence"].startswith(open_licence) for task in tasks)
   assert not any(task["licence"].startswith("CC BY-N") for task in tasks)
+
+  # A share-alike text must have an attribution for each document.
   assert all(
     len(task["credits"]) == len(task["documents"])
     for task in tasks

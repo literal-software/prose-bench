@@ -54,12 +54,13 @@ def load(raw: Path) -> Iterator[Doc]:
 
   with (raw / FILE).open(newline="", encoding="utf-8") as handle:
     for row in csv.DictReader(handle):
+      # Skip the text of models and the domains that are not used.
       if row["model"] != "human" or row["domain"] not in DOMAINS:
         continue
 
+      # Keep prose of a usable length.
       text = normalise(BREAK.sub("\n\n", row["generation"]))
-      size = word_count(text)
-      in_range = TEXT_MIN_WORDS <= size <= TEXT_MAX_WORDS
+      in_range = TEXT_MIN_WORDS <= word_count(text) <= TEXT_MAX_WORDS
 
       if not in_range or not mostly_prose(text):
         continue
