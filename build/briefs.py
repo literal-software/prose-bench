@@ -9,9 +9,10 @@ Write the brief for each Compose task that does not have one.
 A Compose task asks for a piece on the same subject as its reference.
 The brief must describe the content of the reference without using its
 words. Each brief is written once, by a small model, from the
-reference. Briefs are saved in ``build/briefs.jsonl``, keyed by the
-hash of the reference, and are read by ``build.make_tasks`` on the
-next build.
+reference. The briefs of the public set are saved in
+``build/briefs.jsonl``, and the briefs of any other set in
+``data/tasks/<set>-briefs.jsonl``. They are keyed by the hash of the
+reference, and are read by ``build.make_tasks`` on the next build.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from pathlib import Path
 
 from bench.api import Spend, message
 from bench.common import json_lines, summary_of
-from build.make_tasks import BRIEFS, BUILT, load_briefs
+from build.make_tasks import BUILT, briefs_path, load_briefs
 from build.text import digest
 
 MODEL = "claude-haiku-5-5"
@@ -51,11 +52,11 @@ def main() -> int:
 
   built = Path(BUILT / f"{args.set}.jsonl").read_text("utf-8")
   tasks = json_lines(built)
-  known = load_briefs()
+  known = load_briefs(args.set)
   spend = Spend(cap_usd=args.max_usd)
   written = 0
 
-  with BRIEFS.open("a", encoding="utf-8") as out:
+  with briefs_path(args.set).open("a", encoding="utf-8") as out:
     for task in tasks:
       sha = digest(task["reference"])
 

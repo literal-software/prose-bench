@@ -7,6 +7,9 @@ Download the source corpora into ``data/raw/<source>/``.
     python -m build.fetch c50 gutenberg
     python -m build.fetch all
 
+``all`` downloads the sources of the public set. The source of the
+private set is only downloaded by name (``loc``).
+
 Each source is saved in its own directory. Downloaded files are not
 unpacked or run. They are read as data by the loaders in
 ``build.sources``. A file that is already on disk at the correct size
@@ -21,15 +24,31 @@ __copyright__ = "Copyright 2026"
 import sys
 import tomllib
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
+
+from build.fetch_pages import TIMEOUT_S, USER_AGENT, global_voices, plos
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
 BOOKS = Path(__file__).resolve().parent / "gutenberg_books.toml"
 
-USER_AGENT = "prose-bench-build/0.1"
 CHUNK = 1 << 20
-TIMEOUT_S = 60
+
+STACK_SITES = (
+  "writers",
+  "cooking",
+  "parenting",
+  "outdoors",
+  "workplace",
+  "woodworking",
+  "gardening",
+)
+STACK_DUMP = "https://archive.org/download/stackexchange"
+ITERATER = "https://huggingface.co/datasets/wanyu"
+# The last commit of 2021 in github.com/python/peps.
+PEPS_COMMIT = "f2f542d54442d7304b95ff6652ec89b6e6a2d45b"
+LOC = "https://tile.loc.gov/storage-services/master/gdc/gdcdatasets"
 
 FILES: dict[str, list[tuple[str, str]]] = {
   "c50": [
@@ -58,7 +77,47 @@ FILES: dict[str, list[tuple[str, str]]] = {
       "train-00000.parquet",
     ),
   ],
+  "stackexchange": [
+    (
+      f"{STACK_DUMP}/{site}.stackexchange.com.7z",
+      f"{site}.stackexchange.com.7z",
+    )
+    for site in STACK_SITES
+  ],
+  "iterater": [
+    (
+      f"{ITERATER}/IteraTeR_{kind}/resolve/main/{split}.json",
+      f"{kind}_{split}.json",
+    )
+    for kind in ("human_doc", "full_doc")
+    for split in ("train", "dev", "test")
+  ],
+  "persuade": [
+    (
+      "https://drive.usercontent.google.com/download"
+      "?id=13phHyDzIsb0MHyJr6q-B-qIa9P2tM135&export=download&confirm=t",
+      "persuade_2.0_train.csv",
+    ),
+  ],
+  "peps": [
+    (
+      f"https://codeload.github.com/python/peps/zip/{PEPS_COMMIT}",
+      "peps.zip",
+    ),
+  ],
+  "loc": [
+    (f"{LOC}/2025474267/2025474267..zip", "goldsborough.zip"),
+    (f"{LOC}/2023514955/2023514955.zip", "antrim.zip"),
+    (f"{LOC}/2023527889_v2/2023527889_v2.zip", "blackwell.zip"),
+  ],
 }
+
+PAGED: dict[str, Callable[[Path], None]] = {
+  "globalvoices": global_voices,
+  "plos": plos,
+}
+
+PRIVATE = {"loc"}
 
 
 def gutenberg_files() -> list[tuple[str, str]]:
@@ -128,10 +187,15 @@ def download(url: str, target: Path) -> str:
 
 def fetch(source: str) -> None:
   """Fetches every file of one source."""
-  files = gutenberg_files() if source == "gutenberg" else FILES[source]
-
   folder = RAW / source
   folder.mkdir(parents=True, exist_ok=True)
+
+  if source in PAGED:
+    PAGED[source](folder)
+    print(f"{source}: {len(list(folder.iterdir()))} pages", flush=True)
+    return
+
+  files = gutenberg_files() if source == "gutenberg" else FILES[source]
 
   for url, name in files:
     state = download(url, folder / name)
@@ -141,8 +205,9 @@ def fetch(source: str) -> None:
 
 def main(argv: list[str]) -> int:
   """Runs the command."""
-  known = [*FILES, "gutenberg"]
-  wanted = known if argv == ["all"] else argv
+  known = [*FILES, *PAGED, "gutenberg"]
+  public = [source for source in known if source not in PRIVATE]
+  wanted = public if argv == ["all"] else argv
 
   for source in wanted:
     if source not in known:

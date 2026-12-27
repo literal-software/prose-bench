@@ -42,6 +42,8 @@ class Doc:
   ``author`` is a stable id within its source, or ``None`` where the
   source does not attribute its texts. ``shippable`` says whether the
   licence lets the text itself be committed to this repository.
+  ``credit`` is the attribution, where the licence requires one for each
+  text.
   """
 
   source: str
@@ -52,6 +54,30 @@ class Doc:
   licence: str
   shippable: bool
   year: int | None = None
+  credit: str | None = None
+
+
+@dataclass(frozen=True)
+class Edit:
+  """
+  A text before and after a revision by its own author.
+
+  ``note`` is the author's description of the revision, and ``labels``
+  are the types of the edits in it. Each one is empty where the source
+  does not have it.
+  """
+
+  source: str
+  doc_id: str
+  author: str | None
+  genre: str
+  before: str
+  after: str
+  note: str
+  labels: tuple[str, ...]
+  licence: str
+  shippable: bool
+  credit: str | None = None
 
 
 def words(text: str) -> list[str]:
