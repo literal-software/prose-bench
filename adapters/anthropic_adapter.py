@@ -44,9 +44,13 @@ class AnthropicAdapter(ModelAdapter):
       system=self.args.system,
       messages=[{"role": "user", "content": prompt}],
     )
+
+    # Keep only the text blocks.
     text = "".join(
       block.text for block in reply.content if block.type == "text"
     )
+
+    # Count cached tokens as input.
     used = reply.usage
     tokens_in = (
       used.input_tokens

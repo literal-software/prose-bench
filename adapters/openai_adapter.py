@@ -37,6 +37,7 @@ class OpenAIAdapter(ModelAdapter):
       {"role": "user", "content": prompt},
     ]
 
+    # This API takes the system prompt as the first message.
     if self.args.system:
       messages.insert(0, {"role": "system", "content": self.args.system})
 
@@ -47,6 +48,7 @@ class OpenAIAdapter(ModelAdapter):
     text = reply.choices[0].message.content or ""
     used = reply.usage
 
+    # Some servers do not report the tokens, so the cost is unknown.
     if not used:
       return Reply(text)
 

@@ -10,6 +10,7 @@ build = ["pyarrow>=15"]
 anthropic = ["anthropic"]
 openai = ["openai"]
 test = ["pytest"]
+local = ["torch", "transformers"]
 
 # Python code here is indented with two spaces, set by `indent-width`.
 # A different indent fails `ruff check` (the E11x rules) and
@@ -47,6 +48,7 @@ select = [
 ]
 ignore = [
   "UP009",  # this rule removes the encoding line
+  "UP045",  # `Optional[X]` is the style here, not `X | None`
   "D203",   # conflicts with D211
   "D212",   # conflicts with D213
   "D401",   # a summary can name the result of a function

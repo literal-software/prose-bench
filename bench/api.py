@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from typing import Optional
 
 from bench.common import Json
 from bench.env import redact, secret
@@ -71,6 +72,8 @@ class Spend:
 def cost(model: str, usage: Json) -> float:
   """The dollar cost of one reply, priced from its usage block."""
   price_in, price_out = PRICES.get(model, UNKNOWN_PRICE)
+
+  # Cached tokens are counted at the full input price.
   tokens_in = (
     usage.get("input_tokens", 0)
     + usage.get("cache_creation_input_tokens", 0)
@@ -87,7 +90,7 @@ def message(
   model: str,
   user: str,
   spend: Spend,
-  system: str | None = None,
+  system: Optional[str] = None,
   max_tokens: int = 4000,
 ) -> str:
   """Sends one user turn to a model and returns the text of its reply."""
@@ -96,7 +99,9 @@ def message(
   if not key:
     raise RuntimeError("ANTHROPIC_API_KEY is not set")
 
+  # Stop before the call if the cost limit is reached.
   spend.check()
+
   body: Json = {
     "model": model,
     "max_tokens": max_tokens,
@@ -106,7 +111,15 @@ def message(
   if system:
     body["system"] = system
 
-  request = urllib.request.Request(
+  # Count the cost before the text is read. An empty reply also costs money.
+  reply = _send(_request(key, body))
+  spend.add(cost(model, reply.get("usage", {})))
+
+  return _text_of(reply)
+
+
+def _request(key: str, body: Json) -> urllib.request.Request:
+  return urllib.request.Request(
     URL,
     data=json.dumps(body).encode("utf-8"),
     headers={
@@ -115,9 +128,10 @@ def message(
       "content-type": "application/json",
     },
   )
-  reply = _send(request)
-  spend.add(cost(model, reply.get("usage", {})))
 
+
+def _text_of(reply: Json) -> str:
+  # Keep only the text blocks. A reply can also have thinking blocks.
   text = "".join(
     block.get("text", "")
     for block in reply.get("content", [])
@@ -145,14 +159,17 @@ def _send(request: urllib.request.Request) -> Json:
       status = error.code
       detail = _error_type(error)
 
+      # Wait longer after each failed attempt: 2, 4, 8, then 16 seconds.
       if status in RETRY_STATUSES and attempt < RETRIES:
         time.sleep(2**attempt * 2)
         continue
 
+      # `from None` keeps the request and its key out of the traceback.
       raise RuntimeError(
         f"The model API returned status {status} ({detail})."
       ) from None
     except (urllib.error.URLError, TimeoutError) as error:
+      # A network fault is retried in the same way.
       if attempt < RETRIES:
         time.sleep(2**attempt * 2)
         continue
@@ -174,6 +191,7 @@ def _error_type(error: urllib.error.HTTPError) -> str:
 
 def parse_json(text: str) -> Json:
   """The first JSON object found in a model's reply."""
+  # The model can write text before and after the object.
   start = text.find("{")
   end = text.rfind("}")
 

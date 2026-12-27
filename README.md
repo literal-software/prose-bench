@@ -91,6 +91,58 @@ a failing output is zero. A system's score is the mean over its tasks.
 
 Discrimination is reported but not factored into the score.
 
+### Intervals
+
+The score and the pass rate have a 95% interval, for each track and
+overall. The interval is calculated with a bootstrap: the tasks are
+resampled 2,000 times, and the middle 95% of the results is reported.
+Tasks by one author are resampled together, because they are not
+independent. The overall value is the mean of the tracks, so each
+track has the same weight.
+
+Use at least 20 tasks per track. With fewer tasks the interval is too
+narrow. If every task has the same result, the interval has no width,
+but the true value can still be different.
+
+### Control and normalized score
+
+The control is the human reference, scored as if it was the output of
+a system. Its score is not 1 on every track. On Develop it is near
+0.5, because half of the reference is given in the input.
+
+The control's score on the same tasks is shown beside each score. The
+normalized score is the system's score divided by the control's score.
+It can be more than 1, because a system can write more new text than
+the reference has. The overall normalized score is the mean of the
+tracks. A track where the control scores zero is not included in it.
+
+The Edit track has no control and no normalized score. Its reference
+is the passage that follows the input, so it is not an edit of the
+input and fails the fidelity check. With `--system human`, the Edit
+score and the overall score are low for this reason.
+
+The control values are stored in `bench/control/<set>.jsonl`, without
+any text. An entry is used only for the same task content, judge model
+and judge prompts.
+
+### Second detector
+
+With `--second-detector fakespot`, each output is also classified by an
+[open model from Fakespot](https://huggingface.co/fakespot-ai/roberta-base-ai-text-detection-v1).
+It runs on the local computer at no cost and gets the same excerpt as
+Pangram. Two values
+are reported: the share of the outputs that it flags, and the rate at
+which the two detectors agree on pass or fail.
+
+Only Pangram decides whether an output passes, because the second
+detector is less accurate. It flags 11% of the 472 human references of
+the public set, and 27% of those from RAID. Of 50 outputs of
+`claude-opus-5-5` that Pangram fails, it flags 22. Of 46 that Pangram
+passes, it flags 10. The two detectors agree on 60% of these outputs.
+
+A large difference between the two detectors is a reason to read the
+outputs. It does not show which detector is correct.
+
 ## Usage
 
 Python 3.11 is required. The runner uses no other packages. Each
@@ -130,6 +182,48 @@ included adapter uses the official SDK of its API.
    output and scores of every task are saved in `results/mine.json`.
 
 Omit `--per-track` to run every task.
+
+### Core subset
+
+`--subset core` selects 30 tasks per track, or every task of a track
+that has fewer. The tasks are spread over the sources, the genres and
+the Edit operations in proportion to their numbers, with at least one
+from each group. The selection depends only on the task set, so each
+system gets the same tasks.
+
+```bash
+python -m bench.run --subset core --label mine \
+  --max-usd 10 --max-detector-usd 20 \
+  --system bare:claude-opus-5-5
+```
+
+Do a local build first. Without it, the subset is selected from the
+tasks in `tasks.jsonl` and contains different tasks.
+
+### Control values
+
+Run the control one time for the tasks that you use:
+
+```bash
+python -m bench.run --system human --subset core --label control \
+  --max-usd 5 --max-detector-usd 20
+```
+
+The values are stored, and later runs read them at no cost. A second
+control run pays only for tasks that have no stored value. If a run
+has tasks without a control value, their number is printed below the
+table.
+
+### Compare two systems
+
+```bash
+python -m bench.compare results/a.json results/b.json
+```
+
+Only the tasks that both files scored are compared. For each track,
+the mean difference in score and in pass rate is printed with its 95%
+interval. If the interval includes zero, these tasks do not show which
+system is better.
 
 ### Adapters
 
@@ -220,6 +314,16 @@ $0.05 per 100 words. To keep that low, only the first 250 words of an
 output are sent, and results are cached in `data/cache/` so no text is
 sent twice.
 
+| Run | Pangram | Judge |
+| --- | --- | --- |
+| Every task (472) | $59 | $11 |
+| `--subset core` (120) | $15 | $3 |
+
+These are estimates. The cost of the model under test is not included.
+
+To use the cache and the task sets of a different checkout, set
+`PROSE_BENCH_DATA` to its `data/` directory.
+
 Without a local build, only the tasks in `tasks.jsonl` are available.
 
 ## Repository layout
@@ -265,6 +369,18 @@ This covers linting, formatting, file headers, types and markdown.
 make test
 ```
 
-This runs the unit tests in `tests/`. The model calls are replaced by
-fake clients, so no API key is necessary. Both commands are also run
-by the CI workflow on each push and pull request.
+This runs the unit tests in `tests/`. The model calls and the detectors
+are replaced by fakes, so no API key is necessary. Both commands are
+also run by the CI workflow on each push and pull request.
+
+```bash
+make setup-local
+```
+
+This adds PyTorch and Transformers, which are necessary only for
+`--second-detector fakespot`. The model is a download of 0.5 GB on
+the first use.
+
+To add a detector, write a subclass of `Detector` in
+[bench/score/detector.py](bench/score/detector.py) and add it to
+`SECOND` in [bench/run.py](bench/run.py).

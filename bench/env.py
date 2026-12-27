@@ -18,22 +18,26 @@ __copyright__ = "Copyright 2026"
 import os
 import re
 from pathlib import Path
+from typing import Optional
 
 KEY_SHAPED = re.compile(r"sk-[A-Za-z0-9_\-]{8,}|[A-Za-z0-9_\-]{32,}")
 
 
-def secret(name: str) -> str | None:
+def secret(name: str) -> Optional[str]:
   """The value of one key, or ``None`` when the key is not set."""
+  # The environment is used first.
   value = os.environ.get(name)
 
   if value:
     return value
 
+  # Then the dotenv file, if there is one.
   path = Path(os.environ.get("ENV_FILE", ".env"))
 
   if not path.is_file():
     return None
 
+  # Find the line for this key, and remove the quotes around its value.
   for line in path.read_text("utf-8").splitlines():
     key, _, rest = line.partition("=")
 

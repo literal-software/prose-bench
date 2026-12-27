@@ -22,6 +22,7 @@ import argparse
 import json
 import sys
 from dataclasses import dataclass
+from typing import Optional
 
 from bench.api import PRICES
 from bench.common import Json, summary_of
@@ -40,7 +41,7 @@ class Reply:
 class Adapter:
   """A system under test, run as a command for one task."""
 
-  def __init__(self, argv: list[str], prog: str | None = None) -> None:
+  def __init__(self, argv: list[str], prog: Optional[str] = None) -> None:
     parser = argparse.ArgumentParser(
       prog=prog,
       description=summary_of(type(self).__doc__),
@@ -85,6 +86,8 @@ class ModelAdapter(Adapter):
     parser.add_argument("--model", required=True)
     parser.add_argument("--system", default="", help="a system prompt")
     parser.add_argument("--base-url", help="a different server for the API")
+
+    # The prices, for a model that is not in the price table.
     parser.add_argument(
       "--price-in",
       type=float,
@@ -97,7 +100,7 @@ class ModelAdapter(Adapter):
     )
 
   @property
-  def key(self) -> str | None:
+  def key(self) -> Optional[str]:
     """The API key, from the environment or the dotenv file."""
     return secret(self.key_name)
 
@@ -109,6 +112,7 @@ class ModelAdapter(Adapter):
     a model in the price table of the runner, they are optional. For
     any other model without them, the cost is zero.
     """
+    # The options are used before the price table.
     listed = PRICES.get(self.args.model, (0.0, 0.0))
     price_in: float = self.args.price_in or listed[0]
     price_out: float = self.args.price_out or listed[1]

@@ -37,6 +37,7 @@ def load(name: str) -> type[Adapter]:
   The module is imported only when it is selected, so the SDK of one
   API is not required to use a different one.
   """
+  # Look up a built-in name. Any other value is a location.
   module_name, _, class_name = ADAPTERS.get(name, name).partition(":")
 
   if not class_name:
@@ -45,6 +46,7 @@ def load(name: str) -> type[Adapter]:
       f"{name!r} is not a known adapter. Use one of: {known}, or module:Class."
     )
 
+  # Import the module and check the class.
   found = getattr(importlib.import_module(module_name), class_name)
 
   if not (isinstance(found, type) and issubclass(found, Adapter)):
@@ -55,6 +57,7 @@ def load(name: str) -> type[Adapter]:
 
 def main(argv: list[str]) -> int:
   """Runs the command."""
+  # Read only --adapter here. The other options go to the adapter.
   parser = argparse.ArgumentParser(add_help=False)
   parser.add_argument("--adapter", required=True)
   chosen, rest = parser.parse_known_args(argv)

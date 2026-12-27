@@ -5,7 +5,7 @@
 Run a system on a task set and score its outputs.
 
     python -m bench.run --system bare:claude-opus-5-5 --label opus
-    python -m bench.run --system human --per-track 6 --label control
+    python -m bench.run --system human --subset core --label control
     python -m bench.run --system "cmd:bun adapter.ts" --label harness
 
 Each task is given to the system, and four values are measured for the
@@ -16,8 +16,13 @@ output:
 - how fully the output does the task
 - the share of the output that is new text
 
+With ``--second-detector``, the share from a second detector is also
+measured. It does not change the score.
+
 The results are written to ``results/<label>.json``, and a summary is
-printed.
+printed. The summary compares each score with the control's score on
+the same tasks. The control values are stored by a run with
+``--system human``. See ``bench/control.py``.
 
 The cost of a run is capped by ``--max-usd`` for the model API (the
 judge and a bare model) and by ``--max-detector-usd`` for the detector.
@@ -34,19 +39,34 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from dataclasses import dataclass
+from typing import Optional
 
+from bench import control
 from bench.api import OverBudgetError, Spend
-from bench.common import Json, System, json_lines, summary_of
+from bench.common import (
+  Json,
+  System,
+  content_hash,
+  json_lines,
+  summary_of,
+)
+from bench.paths import DATA, ROOT
 from bench.report import summarise, table
-from bench.score import detector, judge, novelty
+from bench.score import judge, novelty
+from bench.score.detector import Detector
+from bench.score.fakespot import Fakespot
+from bench.score.pangram import Pangram
+from bench.subset import SUBSETS, select
 from bench.systems import resolve
 
-ROOT = Path(__file__).resolve().parent.parent
 TRACKS = ("compose", "develop", "edit", "continue")
 WORKERS = 3
-DETECTOR_PASS = 0.1
+
+# The detectors that can be reported beside Pangram.
+SECOND: dict[str, Callable[[], Detector]] = {"fakespot": Fakespot}
 
 
 def load_tasks(name: str) -> list[Json]:
@@ -56,11 +76,13 @@ def load_tasks(name: str) -> list[Json]:
   The full set is used when it has been built locally, and the committed part of
   it otherwise.
   """
-  built = ROOT / "data" / "tasks" / f"{name}.jsonl"
+  # Select the file.
+  built = DATA / "tasks" / f"{name}.jsonl"
   shipped = ROOT / "tasks" / name / "tasks.jsonl"
   path = built if built.exists() else shipped
   tasks = json_lines(path.read_text("utf-8"))
 
+  # Leave out a Compose task that has no brief.
   return [
     task
     for task in tasks
@@ -68,52 +90,131 @@ def load_tasks(name: str) -> list[Json]:
   ]
 
 
-def pick(tasks: list[Json], per_track: int | None) -> list[Json]:
+def ordered_tracks(tasks: list[Json]) -> list[str]:
+  """The tracks of some tasks, with the known tracks first."""
+  present = {task["track"] for task in tasks}
+  known = [track for track in TRACKS if track in present]
+  return known + sorted(present - set(TRACKS))
+
+
+def evenly(tasks: list[Json], limit: int) -> list[Json]:
+  """Up to ``limit`` tasks, taken from each source in turn."""
+  by_source: dict[str, list[Json]] = defaultdict(list)
+
+  for task in tasks:
+    by_source[task["source"]].append(task)
+
+  # Each round takes one task from every source that has tasks left.
+  chosen: list[Json] = []
+
+  while len(chosen) < limit and any(by_source.values()):
+    for source in sorted(by_source):
+      if by_source[source] and len(chosen) < limit:
+        chosen.append(by_source[source].pop(0))
+
+  return chosen
+
+
+def pick(tasks: list[Json], per_track: Optional[int]) -> list[Json]:
   """Up to ``per_track`` tasks from each track, drawn evenly across sources."""
   if per_track is None:
     return tasks
 
   picked: list[Json] = []
 
-  for track in TRACKS:
-    by_source: dict[str, list[Json]] = defaultdict(list)
-
-    for task in tasks:
-      if task["track"] == track:
-        by_source[task["source"]].append(task)
-
-    chosen: list[Json] = []
-
-    while len(chosen) < per_track and any(by_source.values()):
-      for source in sorted(by_source):
-        if by_source[source] and len(chosen) < per_track:
-          chosen.append(by_source[source].pop(0))
-
-    picked.extend(chosen)
+  for track in ordered_tracks(tasks):
+    group = [task for task in tasks if task["track"] == track]
+    picked.extend(evenly(group, per_track))
 
   return picked
 
 
-def score_one(
-  task: Json,
-  system: System,
-  model_spend: Spend,
-  detector_spend: Spend,
-  use_judge: bool,
-  use_detector: bool,
-) -> Json:
+def in_tracks(tasks: list[Json], names: Optional[str]) -> list[Json]:
+  """The tasks in a comma-separated list of tracks, or every task."""
+  if names is None:
+    return tasks
+
+  # Refuse a name that no task has.
+  wanted = names.split(",")
+  unknown = set(wanted) - {task["track"] for task in tasks}
+
+  if unknown:
+    raise SystemExit(
+      f"The task set has no track named {', '.join(sorted(unknown))}."
+    )
+
+  return [task for task in tasks if task["track"] in wanted]
+
+
+@dataclass
+class Scoring:
+  """The parts of the scoring that one run uses, with their costs."""
+
+  model_spend: Spend
+  detector_spend: Spend
+  detector: Optional[Detector]
+  second: Optional[Detector]
+  use_judge: bool
+  known: Mapping[str, Json]
+
+
+def score_output(task: Json, result: Json, scoring: Scoring) -> None:
+  """Adds the scores of one output to its result."""
+  output = result["output"]
+
+  # The control file has no values from the second detector, so it runs
+  # on a control task also.
+  if scoring.second:
+    result["second_detector"] = scoring.second.detect(
+      output,
+      scoring.detector_spend,
+    )
+
+  # Use the stored control values for this task, if there are any.
+  stored = scoring.known.get(result["sha256"])
+
+  if stored:
+    result.update({
+      key: stored[key]
+      for key in ("detector", "discrimination", "fidelity")
+      if key in stored
+    })
+    result["reused"] = True
+    return
+
+  # Otherwise pay for the detector and the judge.
+  if scoring.detector:
+    result["detector"] = scoring.detector.detect(
+      output,
+      scoring.detector_spend,
+    )
+
+  if scoring.use_judge:
+    result["discrimination"] = judge.discriminate(
+      task,
+      output,
+      scoring.model_spend,
+    )
+    result["fidelity"] = judge.fidelity(task, output, scoring.model_spend)
+
+
+def score_one(task: Json, system: System, scoring: Scoring) -> Json:
   """
   Runs one task and scores its output.
 
   A failure is recorded in the result and is not raised.
   """
+  # The facts about the task, which are recorded even after a failure.
   result: Json = {
     "id": task["id"],
     "track": task["track"],
     "source": task["source"],
     "genre": task["genre"],
+    "author": task.get("author"),
+    "sha256": content_hash(task),
   }
 
+  # Run the system, then measure its output.
   try:
     output = system(task)
     result["output"] = output
@@ -122,17 +223,7 @@ def score_one(
       output,
       novelty.given_text(task),
     )
-
-    if use_detector:
-      result["detector"] = detector.detect(output, detector_spend)
-
-    if use_judge:
-      result["discrimination"] = judge.discriminate(
-        task,
-        output,
-        model_spend,
-      )
-      result["fidelity"] = judge.fidelity(task, output, model_spend)
+    score_output(task, result, scoring)
   except OverBudgetError as error:
     result["error"] = f"The run reached its cost limit: {error}"
   except Exception as error:
@@ -141,70 +232,150 @@ def score_one(
   return result
 
 
-def main() -> int:
-  """Runs the command."""
-  parser = argparse.ArgumentParser(description=summary_of(__doc__))
+def parse(argv: list[str]) -> argparse.Namespace:
+  """The options of the command."""
+  parser = argparse.ArgumentParser(
+    prog="python -m bench.run",
+    description=summary_of(__doc__),
+  )
+
+  # The system, the task set and the name of the result file.
   parser.add_argument("--system", required=True)
   parser.add_argument("--set", default="public")
   parser.add_argument("--label", required=True)
-  parser.add_argument("--per-track", type=int)
-  parser.add_argument("--tracks", default=",".join(TRACKS))
+
+  # The part of the task set to run.
+  parser.add_argument(
+    "--subset",
+    choices=SUBSETS,
+    help="run a fixed part of the set",
+  )
+  parser.add_argument(
+    "--per-track",
+    type=int,
+    help="the maximum number of tasks from each track",
+  )
+  parser.add_argument(
+    "--tracks",
+    help="a comma-separated list of tracks (default: every track)",
+  )
+
+  # The cost limits in dollars, and the parts of the scoring to use.
   parser.add_argument("--max-usd", type=float, default=5.0)
   parser.add_argument("--max-detector-usd", type=float, default=5.0)
   parser.add_argument("--no-judge", action="store_true")
   parser.add_argument("--no-detector", action="store_true")
-  args = parser.parse_args()
+  parser.add_argument(
+    "--second-detector",
+    choices=sorted(SECOND),
+    help="report a second detector beside Pangram",
+  )
 
-  tracks = args.tracks.split(",")
-  tasks = [
-    task
-    for task in pick(load_tasks(args.set), args.per_track)
-    if task["track"] in tracks
-  ]
-  model_spend = Spend(cap_usd=args.max_usd)
-  detector_spend = Spend(cap_usd=args.max_detector_usd)
-  system = resolve(args.system, model_spend)
+  return parser.parse_args(argv)
 
-  def work(task: Json) -> Json:
-    return score_one(
-      task,
-      system,
-      model_spend,
-      detector_spend,
-      not args.no_judge,
-      not args.no_detector,
-    )
 
-  with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-    results = list(pool.map(work, tasks))
-
-  summary = summarise(results, DETECTOR_PASS)
-  report = {
+def report_of(
+  args: argparse.Namespace,
+  results: list[Json],
+  scoring: Scoring,
+  stored: Mapping[str, Json],
+) -> Json:
+  """The content of the result file."""
+  return {
     "system": args.system,
     "set": args.set,
+    "subset": args.subset,
     "label": args.label,
-    "tasks": len(tasks),
+    "judge": judge.version(),
+    "second_detector": args.second_detector,
+    "tasks": len(results),
     "spend": {
-      "model_usd": round(model_spend.usd, 4),
-      "model_calls": model_spend.calls,
-      "detector_usd": round(detector_spend.usd, 4),
-      "detector_calls": detector_spend.calls,
+      "model_usd": round(scoring.model_spend.usd, 4),
+      "model_calls": scoring.model_spend.calls,
+      "detector_usd": round(scoring.detector_spend.usd, 4),
+      "detector_calls": scoring.detector_spend.calls,
     },
-    "summary": summary,
+    "summary": summarise(results, stored),
     "results": results,
   }
+
+
+def scoring_of(args: argparse.Namespace, known: Mapping[str, Json]) -> Scoring:
+  """The parts of the scoring that the options select."""
+  second = SECOND.get(args.second_detector)
+
+  return Scoring(
+    model_spend=Spend(cap_usd=args.max_usd),
+    detector_spend=Spend(cap_usd=args.max_detector_usd),
+    detector=None if args.no_detector else Pangram(),
+    second=second() if second else None,
+    use_judge=not args.no_judge,
+    known=known,
+  )
+
+
+def score_all(
+  tasks: list[Json],
+  system: System,
+  scoring: Scoring,
+) -> list[Json]:
+  """The results of every task, in the order of the tasks."""
+
+  def work(task: Json) -> Json:
+    return score_one(task, system, scoring)
+
+  with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+    return list(pool.map(work, tasks))
+
+
+def costs(count: int, scoring: Scoring) -> str:
+  """The number of tasks and the cost of the run, in one line."""
+  model = scoring.model_spend
+  detector = scoring.detector_spend
+
+  return (
+    f"{count} tasks, model ${model.usd:.2f} ({model.calls} calls), "
+    f"detector ${detector.usd:.2f} ({detector.calls} texts)"
+  )
+
+
+def main(argv: list[str]) -> int:
+  """Runs the command."""
+  args = parse(argv)
+
+  # Select the tasks.
+  tasks = in_tracks(
+    pick(select(load_tasks(args.set), args.subset), args.per_track),
+    args.tracks,
+  )
+
+  # Run the system. Only a control run uses the stored values as scores.
+  is_control = args.system == "human"
+  stored = control.load(args.set)
+  scoring = scoring_of(args, stored if is_control else {})
+  results = score_all(tasks, resolve(args.system, scoring.model_spend), scoring)
+
+  # Store new control values, and use them in the report.
+  added = control.save(args.set, results) if is_control else 0
+
+  if added:
+    stored = control.load(args.set)
+
+  # Write the result file.
+  report = report_of(args, results, scoring, stored)
   out = ROOT / "results" / f"{args.label}.json"
   out.write_text(
     json.dumps(report, ensure_ascii=False, indent=2) + "\n",
     "utf-8",
   )
 
-  print(table(summary))
-  print(
-    f"\n{len(tasks)} tasks, model ${model_spend.usd:.2f} "
-    f"({model_spend.calls} calls), detector "
-    f"${detector_spend.usd:.2f} ({detector_spend.calls} texts)"
-  )
+  # Print the summary, the cost and the faults.
+  print(table(report["summary"]))
+  print("\n" + costs(len(tasks), scoring))
+
+  if added:
+    print(f"{added} control values were stored in {control.path_of(args.set)}.")
+
   failed = sum("error" in result for result in results)
 
   if failed:
@@ -214,4 +385,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-  sys.exit(main())
+  sys.exit(main(sys.argv[1:]))
