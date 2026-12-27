@@ -82,16 +82,19 @@ these are true:
 - The revision keeps most of the words of the passage.
 - The revision has no remark to a reader, such as "Edit:".
 
-The operation is `tighten` if the revision is 55% to 90% of the length
-of the passage, and `expand` if it is 120% to 160%. It is `clarify` if
-the length is 85% to 120% and the author's note or the labels of the
-annotators say that the change is for clarity.
+The operation comes from the length of the revision, as a percentage of
+the length of the passage:
+
+- `tighten`: 55% to 90%.
+- `expand`: 120% to 160%.
+- `clarify`: 85% to 120%, if the author's note or the annotators' labels
+  say that the change is for clarity.
 
 ## Task ids
 
-A task id has the track, the source and a number. The tasks of the five
-sources in the first set are drawn as before, so their Compose, Develop
-and Continue tasks have the same ids and the same content. The Edit
+A task id has the track, the source and a number. The first set had five
+sources. Their Compose, Develop and Continue tasks have the same ids and
+the same content as before. The Edit
 tasks are new, and their ids have different source names. A change to a
 filter or to the number of tasks from a source can change the ids of
 that source.
@@ -146,9 +149,9 @@ also not in the repository.
 
 The Library of Congress text is from handwritten pages that were
 transcribed by volunteers, and the datasets were released from 2024 to
-2026. A model is less likely to know it than the public set, but this
-is not certain, because the library also shows transcriptions on its
-website. Only text that was never published is certain to be new.
+2026. A model is less likely to know it than the public set. This is not
+certain, because the library also shows transcriptions on its website.
+Only text that was never published is certain to be new.
 
 The private set has no Edit tasks, because these texts have only one
 version.
