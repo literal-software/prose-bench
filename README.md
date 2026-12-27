@@ -13,59 +13,82 @@ Each task has two parts: an input and a reference. Both are written by
 the same author. The system is only shown the input, and never shown
 the reference.
 
-There are four tracks:
+There are five tracks:
 
 | Track | Input | Task |
 | --- | --- | --- |
 | Compose | Three pieces by the author, and a brief | Write a new piece from the brief |
 | Develop | Three pieces by the author, and half the sentences of a fourth | Write the full fourth piece |
+| Longform | Three pieces by the author, and one in five sentences of a long fourth piece | Write the full fourth piece, 1,200 to 1,800 words |
 | Edit | A passage and an operation | Tighten, clarify or expand the passage |
 | Continue | The start of a piece | Write what comes next |
 
-Compose and Develop tasks are built only from sources that name their
-authors, because each task needs several pieces by one person. Edit and
-Continue tasks are built from every source. Each source is listed in
-[SOURCES.md](SOURCES.md) with its licence and citation.
+Compose, Develop and Longform tasks are built only from sources that
+name their authors, because each task needs several pieces by one
+person. Continue tasks are built from every source that has complete
+texts.
+
+Edit tasks are built from two sources that have the versions of a text.
+The input is one version of a passage, and the reference is the next
+version by the same author. The author did not receive an instruction,
+so the reference is one possible edit and not the only correct one. In
+an Expand task, the author can add facts that a system cannot know.
+
+Each source is listed in [SOURCES.md](SOURCES.md) with its licence and
+citation.
 
 ## Dataset size
 
-The public set has 472 tasks from 5 sources. 310 tasks are by a named
-author, with 184 authors in total, and 162 tasks have no author data.
-The text of 196 tasks is in the repository. The other 276 are stored
+The public set has 779 tasks from 11 sources. 631 tasks are by a named
+author, with 453 authors in total, and 148 tasks have no author data.
+The text of 600 tasks is in the repository. The other 179 are stored
 as hashes and need a local build.
 
-| Source | Compose | Develop | Edit | Continue | Total | Text in the repository |
-| --- | --- | --- | --- | --- | --- | --- |
-| Reuters 50-50 | 44 | 44 | 12 | 12 | 112 | Yes |
-| Project Gutenberg | 35 | 34 | 8 | 7 | 84 | Yes |
-| Blog Authorship Corpus | 41 | 41 | 16 | 16 | 114 | No |
-| RAID, human rows | 0 | 0 | 62 | 62 | 124 | No |
-| ai-tech-articles | 0 | 0 | 19 | 19 | 38 | No |
-| Total | 120 | 119 | 117 | 116 | 472 | 196 |
+| Source | Compose | Develop | Longform | Edit | Continue | Total | Text in the repository |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Stack Exchange | 41 | 41 | 16 | 84 | 12 | 194 | Yes |
+| Global Voices | 41 | 41 | 12 | 0 | 12 | 106 | Yes |
+| Reuters 50-50 | 44 | 44 | 0 | 0 | 12 | 100 | Yes |
+| Project Gutenberg | 35 | 34 | 0 | 0 | 7 | 76 | Yes |
+| IteraTeR, arXiv part | 0 | 0 | 0 | 36 | 0 | 36 | Yes |
+| PLOS | 6 | 5 | 6 | 0 | 16 | 33 | Yes |
+| PERSUADE 2.0 | 0 | 0 | 0 | 0 | 31 | 31 | Yes |
+| Python Enhancement Proposals | 6 | 6 | 6 | 0 | 6 | 24 | Yes |
+| Blog Authorship Corpus | 41 | 41 | 0 | 0 | 16 | 98 | No |
+| RAID, human rows | 0 | 0 | 0 | 0 | 62 | 62 | No |
+| ai-tech-articles | 0 | 0 | 0 | 0 | 19 | 19 | No |
+| Total | 214 | 212 | 40 | 120 | 193 | 779 | 600 |
 
 | Genre | Tasks |
 | --- | --- |
-| News | 144 |
-| Blog | 114 |
-| Review | 62 |
-| Essay | 52 |
-| Article | 38 |
-| Fiction | 32 |
+| News | 238 |
+| Advice | 142 |
+| Blog | 98 |
+| How-to | 52 |
+| Essay | 49 |
+| Abstract | 36 |
+| Academic | 33 |
+| Student essay | 31 |
 | Summary | 30 |
+| Fiction | 27 |
+| Technical | 24 |
+| Article | 19 |
 
 | Track | Mean input words | Mean reference words | Reference range |
 | --- | --- | --- | --- |
-| Compose | 1,501 | 413 | 259 to 463 |
-| Develop | 1,560 | 419 | 298 to 458 |
-| Edit | 236 | 226 | 148 to 254 |
-| Continue | 189 | 231 | 154 to 252 |
+| Compose | 1,463 | 402 | 253 to 450 |
+| Develop | 1,530 | 409 | 250 to 450 |
+| Longform | 1,634 | 1,483 | 1,214 to 1,800 |
+| Edit | 193 | 203 | 101 to 396 |
+| Continue | 187 | 232 | 154 to 250 |
 
-The Edit tasks are split across three operations: 41 tighten, 39
-clarify and 37 expand.
+The Edit tasks are split evenly across three operations, with 40 tasks
+for each of tighten, clarify and expand.
 
 An author can have more than one Compose or Develop task, each built
-from different pieces. No author has both a Compose or Develop task
-and an Edit or Continue task, and no document is used in two tasks.
+from different pieces. No author has both a task with sample pieces
+(Compose, Develop or Longform) and an Edit or Continue task, and no
+document is used in two tasks.
 
 ## Scoring system
 
@@ -284,6 +307,7 @@ an `input`. The fields of `input` depend on the track:
 | --- | --- |
 | Compose | `samples` (three pieces), `brief`, `target_words` |
 | Develop | `samples` (three pieces), `notes` (a list of sentences), `target_words` |
+| Longform | `samples` (three pieces), `notes` (a list of sentences), `target_words` |
 | Edit | `passage`, `operation` (`tighten`, `clarify` or `expand`) |
 | Continue | `opening`, `target_words` |
 
@@ -344,10 +368,14 @@ Without a local build, only the tasks in `tasks.jsonl` are available.
 
 ## Status
 
-This is version 0. There is no private set.
+This is version 0.
 
-The first runs confirm that the runner works, but they are too small
-to compare systems. See
+A private set can be built locally from text that is not in the public
+set. See [build/README.md](build/README.md).
+
+The first runs used the set of 12 December 2026, whose Edit references
+were not edits of the input. They confirm that the runner works, but
+they are too small to compare systems. See
 [runs/2026-12-12-first-runs.md](runs/2026-12-12-first-runs.md).
 
 ## Development

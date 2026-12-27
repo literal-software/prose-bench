@@ -44,6 +44,8 @@ def body_of(raw_text: str) -> str:
   text = raw_text.replace("\r\n", "\n")
   start = START.search(text)
   end = END.search(text)
+
+  # Use the whole file on a side that has no marker.
   begin = start.end() if start else 0
   finish = end.start() if end else len(text)
   return text[begin:finish]
@@ -51,17 +53,20 @@ def body_of(raw_text: str) -> str:
 
 def is_heading(block: str) -> bool:
   """Whether a block between blank lines is the title of a piece."""
+  # A title has three lines at most.
   lines = [line.strip() for line in block.strip().split("\n")]
   lines = [line for line in lines if line]
 
   if not lines or len(lines) > 3:
     return False
 
+  # A title is short and is not cut in the middle of a phrase.
   title = " ".join(lines)
 
   if word_count(title) > HEADING_MAX_WORDS or title.endswith(","):
     return False
 
+  # A title is in upper case, or is only a number.
   letters = [char for char in title if char.isalpha()]
 
   if not letters:
@@ -83,6 +88,8 @@ def pieces_of(text: str) -> list[tuple[str, str]]:
   for block in blocks:
     head, _, rest = block.strip().partition("\n\n")
 
+    # Open a piece at a heading, or add the block to the open piece. The
+    # text before the first heading is left out.
     if is_heading(head):
       title = NUMBERING.sub("", " ".join(head.split())) or head
       found.append((title.strip(), [rest] if rest else []))
@@ -105,10 +112,10 @@ def load(raw: Path) -> Iterator[Doc]:
     text = body_of(path.read_text("utf-8", "replace"))
 
     for index, (title, body) in enumerate(pieces_of(text)):
+      # Remove the underscores that mark italic text.
       piece = without_headings(normalise(body.replace("_", "")))
-      size = word_count(piece)
 
-      if size < PIECE_MIN_WORDS or size > PIECE_MAX_WORDS:
+      if not PIECE_MIN_WORDS <= word_count(piece) <= PIECE_MAX_WORDS:
         continue
 
       yield Doc(

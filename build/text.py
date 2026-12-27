@@ -11,6 +11,7 @@ __copyright__ = "Copyright 2026"
 import hashlib
 import re
 from dataclasses import dataclass
+from typing import Optional
 
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'’\-]*")
 SENTENCE_END = re.compile(r"(?<=[.!?])[\"'”’)]*\s+(?=[\"'“‘(]*[A-Z0-9])")
@@ -42,16 +43,42 @@ class Doc:
   ``author`` is a stable id within its source, or ``None`` where the
   source does not attribute its texts. ``shippable`` says whether the
   licence lets the text itself be committed to this repository.
+  ``credit`` is the attribution, where the licence requires one for each
+  text.
   """
 
   source: str
   doc_id: str
-  author: str | None
+  author: Optional[str]
   genre: str
   text: str
   licence: str
   shippable: bool
-  year: int | None = None
+  year: Optional[int] = None
+  credit: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Edit:
+  """
+  A text before and after a revision by its own author.
+
+  ``note`` is the author's description of the revision, and ``labels``
+  are the types of the edits in it. Each one is empty where the source
+  does not have it.
+  """
+
+  source: str
+  doc_id: str
+  author: Optional[str]
+  genre: str
+  before: str
+  after: str
+  note: str
+  labels: tuple[str, ...]
+  licence: str
+  shippable: bool
+  credit: Optional[str] = None
 
 
 def words(text: str) -> list[str]:
@@ -69,6 +96,7 @@ def paragraphs(text: str) -> list[str]:
   parts: list[str] = []
 
   for block in BLANK_LINES.split(text.strip()):
+    # Join the lines of the block and reduce each run of spaces.
     line = SPACES.sub(" ", block.replace("\n", " ")).strip()
 
     if line:
@@ -92,6 +120,7 @@ def sentences(paragraph: str) -> list[str]:
     if not part:
       continue
 
+    # Join the part to the one before it if that ends in an abbreviation.
     if found and ABBREVIATION.search(found[-1]):
       found[-1] = f"{found[-1]} {part}"
     else:
@@ -121,6 +150,7 @@ def mostly_prose(text: str) -> bool:
   if not parts:
     return False
 
+  # Prose is mostly letters, and most of its paragraphs are long.
   letters = sum(char.isalpha() or char.isspace() for char in text)
   long_parts = sum(word_count(part) >= 25 for part in parts)
   return letters / len(text) > 0.9 and long_parts / len(parts) >= 0.6
@@ -167,6 +197,7 @@ def steady_sentences(text: str) -> bool:
   if len(sizes) < SENTENCES_MIN:
     return False
 
+  # Check the middle length and the longest sentence.
   median = sizes[len(sizes) // 2]
   return SENTENCE_MEDIAN[0] <= median <= SENTENCE_MEDIAN[1] and (
     sizes[-1] <= SENTENCE_LONGEST
@@ -194,6 +225,7 @@ def join(pieces: list[tuple[bool, str]]) -> str:
   text = ""
 
   for opens, sentence in pieces:
+    # The first sentence has nothing before it, so it gets no break.
     if not text:
       text = sentence
     elif opens:
@@ -221,6 +253,7 @@ def cut(
   while index < len(pieces):
     size = word_count(pieces[index][1])
 
+    # Stop before a sentence that would go over the limit.
     if index > start and total + size > limit:
       break
 

@@ -44,6 +44,20 @@ def clean(post: str) -> str:
   return normalise(text)
 
 
+def posts_of(body: str) -> list[str]:
+  """The posts of one blog that are prose of a usable length."""
+  posts: list[str] = []
+
+  for match in POST.finditer(body):
+    post = clean(match.group(1))
+    in_range = POST_MIN_WORDS <= word_count(post) <= POST_MAX_WORDS
+
+    if in_range and mostly_prose(post):
+      posts.append(post)
+
+  return posts
+
+
 def load(raw: Path) -> Iterator[Doc]:
   """The long prose posts of every blogger who wrote several of them."""
   with zipfile.ZipFile(raw / ARCHIVE) as archive:
@@ -51,17 +65,9 @@ def load(raw: Path) -> Iterator[Doc]:
       if not name.endswith(".xml"):
         continue
 
+      # Each file is one blog, and its name starts with the blogger's id.
       blogger = Path(name).name.split(".")[0]
-      body = archive.read(name).decode("latin-1")
-      posts: list[str] = []
-
-      for match in POST.finditer(body):
-        post = clean(match.group(1))
-        size = word_count(post)
-        in_range = POST_MIN_WORDS <= size <= POST_MAX_WORDS
-
-        if in_range and mostly_prose(post):
-          posts.append(post)
+      posts = posts_of(archive.read(name).decode("latin-1"))
 
       if len(posts) < AUTHOR_MIN_POSTS:
         continue
