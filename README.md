@@ -76,7 +76,7 @@ as hashes and need a local build.
 
 | Track | Mean input words | Mean reference words | Reference range |
 | --- | --- | --- | --- |
-| Compose | 1,398 | 402 | 253 to 450 |
+| Compose | 1,463 | 402 | 253 to 450 |
 | Develop | 1,530 | 409 | 250 to 450 |
 | Longform | 1,634 | 1,483 | 1,214 to 1,800 |
 | Edit | 193 | 203 | 101 to 396 |
@@ -369,9 +369,6 @@ Without a local build, only the tasks in `tasks.jsonl` are available.
 ## Status
 
 This is version 0.
-
-94 of the 214 Compose tasks do not have a brief yet. The runner omits
-a Compose task that has no brief.
 
 A private set can be built locally from text that is not in the public
 set. See [build/README.md](build/README.md).
