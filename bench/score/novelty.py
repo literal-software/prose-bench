@@ -35,9 +35,11 @@ def new_share(output: str, given: list[str]) -> float:
   """The share of the output's words not copied from the given text."""
   out = tokens(output)
 
+  # A very short output cannot have a copied run.
   if len(out) < RUN:
     return 1.0
 
+  # Collect every run of words in the given text.
   known: set[tuple[str, ...]] = set()
 
   for text in given:
@@ -46,6 +48,7 @@ def new_share(output: str, given: list[str]) -> float:
     for index in range(len(source) - RUN + 1):
       known.add(tuple(source[index : index + RUN]))
 
+  # Mark each word of the output that is in one of those runs.
   carried = [False] * len(out)
 
   for index in range(len(out) - RUN + 1):
@@ -59,6 +62,8 @@ def new_share(output: str, given: list[str]) -> float:
 def given_text(task: Json) -> list[str]:
   """The author's text that a task shows to the system."""
   shown = task["input"]
+
+  # Samples and notes are lists. The other fields are one text each.
   texts = list(shown.get("samples", []))
   texts.extend(shown.get("notes", []))
 

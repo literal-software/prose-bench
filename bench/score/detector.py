@@ -24,6 +24,7 @@ import json
 import re
 import threading
 from pathlib import Path
+from typing import Optional
 
 from bench.api import Spend
 from bench.common import Json, json_lines
@@ -43,6 +44,7 @@ def clipped(text: str) -> str:
   for sentence in SENTENCE_END.split(text.strip()):
     size = len(sentence.split())
 
+    # Stop at the limit, but always keep the first sentence.
     if kept and total + size > SENT_WORDS:
       break
 
@@ -61,7 +63,7 @@ class Detector:
 
   name = ""
 
-  def __init__(self, cache: Path | None = None) -> None:
+  def __init__(self, cache: Optional[Path] = None) -> None:
     self.cache = cache or CACHE / f"{self.name}.jsonl"
     self.lock = threading.Lock()
 
@@ -83,6 +85,7 @@ class Detector:
     A detector fault is returned and never raised. ``OverBudgetError``
     is raised when the cost limit is reached.
     """
+    # Cut the text to the excerpt. A very short one gives no useful result.
     sent = clipped(text)
     size = len(sent.split())
 
@@ -92,17 +95,20 @@ class Detector:
         "reason": f"The text has fewer than {MIN_WORDS} words.",
       }
 
+    # Use the stored result for this excerpt, if there is one.
     sha = hashlib.sha256(sent.encode("utf-8")).hexdigest()
     hit = self.cached().get(sha)
 
     if hit:
       return {**hit, "status": "done", "cached": True}
 
+    # Otherwise classify it. A failure is not stored, so it can be retried.
     found = self.classify(sent, spend)
 
     if found["status"] != "done":
       return found
 
+    # Store the result without the excerpt.
     entry = {
       "sha256": sha,
       "words": size,
@@ -124,6 +130,7 @@ class Detector:
 
   def remember(self, entry: Json) -> None:
     """Adds one result to the cache."""
+    # One thread at a time, so that lines are not mixed.
     with self.lock:
       self.cache.parent.mkdir(parents=True, exist_ok=True)
 

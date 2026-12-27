@@ -91,6 +91,7 @@ def version() -> str:
 
   Marks from two different versions cannot be compared.
   """
+  # Include every value that can change a mark.
   prompts = json.dumps(
     [DISCRIMINATE, ASKED, FIDELITY, OPERATIONS, COMPARED_WORDS, FIDELITY_PASS],
     sort_keys=True,
@@ -107,6 +108,7 @@ def head(text: str, limit: int) -> str:
   for sentence in SENTENCE_END.split(text.strip()):
     size = len(sentence.split())
 
+    # Stop at the limit, but always keep the first sentence.
     if kept and total + size > limit:
       break
 
@@ -125,30 +127,39 @@ def output_first(task_id: str) -> bool:
   return hashlib.sha256(task_id.encode()).digest()[0] % 2 == 0
 
 
+def excerpts(task: Json, output: str) -> tuple[str, str]:
+  """The output and the reference, cut to about the same length."""
+  limit = min(
+    COMPARED_WORDS,
+    len(output.split()),
+    len(task["reference"].split()),
+  )
+
+  return head(output, limit), head(task["reference"], limit)
+
+
 def discriminate(task: Json, output: str, spend: Spend) -> Json:
   """
   Asks the judge which passage a model wrote.
 
   Reports whether the judge picked the human text.
   """
-  limit = min(
-    COMPARED_WORDS,
-    len(output.split()),
-    len(task["reference"].split()),
-  )
-  shown_output = head(output, limit)
-  shown_human = head(task["reference"], limit)
+  # Put the two excerpts in the order that the task id sets.
+  shown_output, shown_human = excerpts(task, output)
   first_is_output = output_first(task["id"])
   first, second = (
     (shown_output, shown_human)
     if first_is_output
     else (shown_human, shown_output)
   )
+
   reply = message(
     JUDGE_MODEL,
     DISCRIMINATE.format(genre=task["genre"], first=first, second=second),
     spend,
   )
+
+  # The judge was fooled if it did not pick the output.
   verdict = parse_json(reply)
   picked_first = str(verdict.get("ai", "")).strip().upper() == "A"
 
@@ -162,6 +173,8 @@ def discriminate(task: Json, output: str, spend: Spend) -> Json:
 def asked_of(task: Json) -> str:
   """The task, restated for the fidelity judge."""
   shown = dict(task["input"])
+
+  # Write the notes as a list, and the operation as its full instruction.
   shown["notes"] = "\n".join(f"- {note}" for note in shown.get("notes", []))
 
   if "operation" in shown:
@@ -177,6 +190,8 @@ def fidelity(task: Json, output: str, spend: Spend) -> Json:
     FIDELITY.format(asked=asked_of(task), output=output),
     spend,
   )
+
+  # A reply without a mark counts as zero.
   verdict = parse_json(reply)
   score = int(verdict.get("score", 0))
 

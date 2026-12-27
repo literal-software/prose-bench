@@ -27,7 +27,7 @@ import importlib
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from bench.api import Spend
 from bench.common import Json
@@ -43,17 +43,24 @@ MAX_TOKENS = 512
 Scorer = Callable[[str], float]
 
 
-def load_scorer() -> Scorer:
-  """Loads the model and returns the function that scores a text."""
+def _packages() -> tuple[Any, Any]:
   try:
-    torch: Any = importlib.import_module("torch")
-    transformers: Any = importlib.import_module("transformers")
+    return (
+      importlib.import_module("torch"),
+      importlib.import_module("transformers"),
+    )
   except ImportError:
     raise RuntimeError(
       "The packages for the local detector are not installed. "
       "Run make setup-local."
     ) from None
 
+
+def load_scorer() -> Scorer:
+  """Loads the model and returns the function that scores a text."""
+  torch, transformers = _packages()
+
+  # Load a fixed revision, so that the results do not change.
   tokenizer = transformers.AutoTokenizer.from_pretrained(
     MODEL,
     revision=REVISION,
@@ -62,6 +69,8 @@ def load_scorer() -> Scorer:
     MODEL,
     revision=REVISION,
   ).eval()
+
+  # The model has one output for each label. Find the one for generated text.
   column = model.config.label2id[GENERATED]
 
   def score(text: str) -> float:
@@ -90,12 +99,12 @@ class Fakespot(Detector):
 
   def __init__(
     self,
-    cache: Path | None = None,
+    cache: Optional[Path] = None,
     load: Callable[[], Scorer] = load_scorer,
   ) -> None:
     super().__init__(cache)
     self.load = load
-    self.scorer: Scorer | None = None
+    self.scorer: Optional[Scorer] = None
     self.model_lock = threading.Lock()
 
   def cached(self) -> dict[str, Json]:
@@ -109,12 +118,14 @@ class Fakespot(Detector):
   def classify(self, text: str, spend: Spend) -> Json:  # noqa: ARG002
     """Scores one excerpt. There is no cost."""
     try:
+      # Load the model on the first call, then score one text at a time.
       with self.model_lock:
         self.scorer = self.scorer or self.load()
         score = self.scorer(text)
     except (OSError, RuntimeError) as error:
       return {"status": "failed", "reason": str(error)}
 
+    # Report a yes or no as the share, and keep the probability.
     return {
       "status": "done",
       "fraction_ai": float(score >= LIMIT),

@@ -44,6 +44,7 @@ def test_paired_difference() -> None:
 
 def test_overall_averages_the_tracks() -> None:
   """Each track has the same weight, and a new track is included."""
+  # Compose does not change, and every longform task goes from 1 to 0.
   first = [result(n) for n in range(9)]
   first += [result(n, "longform") for n in range(3)]
   second = [result(n) for n in range(9)]
@@ -57,9 +58,12 @@ def test_overall_averages_the_tracks() -> None:
 
 def test_shared_tasks() -> None:
   """Only tasks with the same content and two scores are compared."""
+  # Task 2 has new content, and task 4 is from before the hash.
   changed = {**result(2), "sha256": "different"}
   old = result(4)
   del old["sha256"]
+
+  # Task 3 has one score, and tasks 5 and 6 are in one file each.
   first = [result(1), result(2), result(3), result(4), result(5)]
   second = [result(1), changed, result(3, share=None), old, result(6)]
   pairs = shared(first, second)

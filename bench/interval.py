@@ -26,6 +26,7 @@ import random
 from collections import defaultdict
 from dataclasses import dataclass
 from statistics import mean
+from typing import Optional
 
 DRAWS = 2000
 TAIL = 0.025
@@ -74,6 +75,7 @@ def track_means(clusters: list[Totals]) -> dict[str, float]:
   sums: dict[str, float] = defaultdict(float)
   counts: dict[str, int] = defaultdict(int)
 
+  # Add the totals of the clusters, track by track.
   for totals in clusters:
     for track, (total, count) in totals.items():
       sums[track] += total
@@ -85,33 +87,26 @@ def track_means(clusters: list[Totals]) -> dict[str, float]:
 def middle(values: list[float]) -> Interval:
   """The bounds of the middle 95% of some values."""
   ranked = sorted(values)
+
+  # The number of values to leave out at each end.
   low = int(TAIL * len(ranked))
 
   return [round(ranked[low], 3), round(ranked[-1 - low], 3)]
 
 
-def intervals(points: list[Point]) -> dict[str, Interval | None]:
-  """
-  The interval of the mean for each track, and for the overall mean.
-
-  The value is ``None`` for a track with fewer than two clusters. The
-  overall value is ``None`` when any track has none.
-  """
-  strata = strata_of(points)
-  clusters: dict[str, set[str]] = defaultdict(set)
-
-  for point in points:
-    clusters[point.track].add(point.cluster)
-
+def draw_means(strata: list[list[Totals]]) -> dict[str, list[float]]:
+  """The mean of each track, and the overall mean, in each draw."""
   draws: dict[str, list[float]] = defaultdict(list)
   source = random.Random(SEED)
 
-  for _ in range(DRAWS if points else 0):
+  for _ in range(DRAWS if strata else 0):
+    # Draw as many clusters from each stratum as it has.
     drawn: list[Totals] = []
 
     for stratum in strata:
       drawn.extend(source.choices(stratum, k=len(stratum)))
 
+    # Record the means of this draw.
     means = track_means(drawn)
 
     for track, value in means.items():
@@ -119,10 +114,30 @@ def intervals(points: list[Point]) -> dict[str, Interval | None]:
 
     draws[OVERALL].append(mean(means.values()))
 
-  found: dict[str, Interval | None] = {
+  return draws
+
+
+def intervals(points: list[Point]) -> dict[str, Optional[Interval]]:
+  """
+  The interval of the mean for each track, and for the overall mean.
+
+  The value is ``None`` for a track with fewer than two clusters. The
+  overall value is ``None`` when any track has none.
+  """
+  # Find the clusters of each track.
+  clusters: dict[str, set[str]] = defaultdict(set)
+
+  for point in points:
+    clusters[point.track].add(point.cluster)
+
+  # Take the middle 95% of the draws. One cluster cannot show any spread.
+  draws = draw_means(strata_of(points))
+  found: dict[str, Optional[Interval]] = {
     track: middle(draws[track]) if len(members) > 1 else None
     for track, members in clusters.items()
   }
+
+  # The overall interval needs an interval for every track.
   complete = bool(found) and all(found.values())
   found[OVERALL] = middle(draws[OVERALL]) if complete else None
 

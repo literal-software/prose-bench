@@ -24,6 +24,7 @@ __copyright__ = "Copyright 2026"
 
 import hashlib
 from collections import defaultdict
+from typing import Optional
 
 from bench.common import Json
 
@@ -52,9 +53,11 @@ def places(sizes: dict[Group, int], limit: int) -> dict[Group, int]:
   others. Each remaining place goes to the group with the largest
   size for its number of places.
   """
+  # Give one place to each group, the largest groups first.
   order = sorted(sizes, key=lambda group: (-sizes[group], group))
   given = {group: int(index < limit) for index, group in enumerate(order)}
 
+  # Give out the other places one at a time.
   while sum(given.values()) < min(limit, sum(sizes.values())):
     open_groups = [group for group in order if given[group] < sizes[group]]
     chosen = max(
@@ -66,8 +69,8 @@ def places(sizes: dict[Group, int], limit: int) -> dict[Group, int]:
   return given
 
 
-def core(tasks: list[Json], size: int = CORE_SIZE) -> list[Json]:
-  """The core subset of a task set, in the order of the set."""
+def grouped(tasks: list[Json]) -> dict[str, dict[Group, list[Json]]]:
+  """The tasks of each track, divided into groups."""
   tracks: dict[str, dict[Group, list[Json]]] = defaultdict(
     lambda: defaultdict(list)
   )
@@ -75,11 +78,18 @@ def core(tasks: list[Json], size: int = CORE_SIZE) -> list[Json]:
   for task in tasks:
     tracks[task["track"]][group_of(task)].append(task)
 
+  return tracks
+
+
+def core(tasks: list[Json], size: int = CORE_SIZE) -> list[Json]:
+  """The core subset of a task set, in the order of the set."""
   chosen: set[str] = set()
 
-  for groups in tracks.values():
+  for groups in grouped(tasks).values():
+    # Divide the places of the track between its groups.
     given = places({key: len(group) for key, group in groups.items()}, size)
 
+    # Take the tasks with the lowest hashes from each group.
     for key, group in groups.items():
       ranked = sorted(group, key=rank)
       chosen.update(task["id"] for task in ranked[: given[key]])
@@ -87,7 +97,7 @@ def core(tasks: list[Json], size: int = CORE_SIZE) -> list[Json]:
   return [task for task in tasks if task["id"] in chosen]
 
 
-def select(tasks: list[Json], name: str | None) -> list[Json]:
+def select(tasks: list[Json], name: Optional[str]) -> list[Json]:
   """The tasks of a named subset, or every task without a name."""
   if name is None:
     return tasks

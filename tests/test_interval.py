@@ -8,6 +8,8 @@ from __future__ import annotations
 __author__ = "Literal Software"
 __copyright__ = "Copyright 2026"
 
+from typing import Optional
+
 import pytest
 
 from bench.interval import OVERALL, Interval, Point, intervals
@@ -18,7 +20,7 @@ def half(count: int, track: str = "a") -> list[Point]:
   return [Point(track, f"{track}{n}", float(n % 2)) for n in range(count)]
 
 
-def width(interval: Interval | None) -> float:
+def width(interval: Optional[Interval]) -> float:
   """The size of an interval."""
   assert interval is not None
   return interval[1] - interval[0]
@@ -47,6 +49,7 @@ def test_more_tasks_are_more_precise() -> None:
 
 def test_authors_are_resampled_together() -> None:
   """Tasks that repeat an author's result do not add precision."""
+  # The same values, by 80 authors and then by 8.
   apart = [Point("a", str(n), float(n % 2)) for n in range(80)]
   together = [Point("a", str(n % 8), float(n % 2)) for n in range(80)]
   assert width(intervals(together)["a"]) > 2 * width(intervals(apart)["a"])
@@ -71,6 +74,7 @@ def test_author_in_two_tracks() -> None:
 
 def test_too_few_tasks() -> None:
   """One cluster gives no interval, and nor does an empty result."""
+  # Both tasks of track b are by one author.
   points = [*half(10), Point("b", "x", 1.0), Point("b", "x", 0.0)]
   found = intervals(points)
 

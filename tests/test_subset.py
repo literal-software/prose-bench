@@ -45,6 +45,8 @@ def test_size_and_spread() -> None:
     "compose": CORE_SIZE,
     "edit": CORE_SIZE,
   }
+
+  # The 100 Compose tasks are in groups of 90, 9 and 1.
   assert groups["compose", "one", "essay", ""] == 26
   assert groups["compose", "two", "news", ""] == 3
   assert groups["compose", "three", "blog", ""] == 1

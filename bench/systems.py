@@ -87,9 +87,11 @@ def kind_of(task: Json) -> str:
   with the same input fields. For example, a long-form task with a
   brief is a Compose task with more words.
   """
+  # A known track has its own instruction.
   if task["track"] in KINDS.values():
     return task["track"]
 
+  # For a new track, use the first input field that is known.
   for field, kind in KINDS.items():
     if field in task["input"]:
       return kind
@@ -103,6 +105,7 @@ def bare_prompt(task: Json) -> str:
   track = kind_of(task)
   length = f"Write approximately {shown.get('target_words')} words."
 
+  # Compose: the writer's pieces, then the assignment.
   if track == "compose":
     return (
       f"{samples_block(shown['samples'])}\n\n"
@@ -111,6 +114,7 @@ def bare_prompt(task: Json) -> str:
       f"Assignment:\n{shown['brief']}"
     )
 
+  # Develop: the writer's pieces, then the notes.
   if track == "develop":
     notes = "\n".join(f"- {note}" for note in shown["notes"])
     return (
@@ -120,12 +124,14 @@ def bare_prompt(task: Json) -> str:
       f"piece.\n\nNotes:\n{notes}"
     )
 
+  # Edit: the operation, then the passage.
   if track == "edit":
     return (
       f"{OPERATIONS[shown['operation']]} Return only the passage."
       f"\n\n{shown['passage']}"
     )
 
+  # Continue: the start of the piece.
   return (
     "Continue this piece from the point where it stops. Use the same "
     f"style. {length} Return only the new text.\n\n{shown['opening']}"
@@ -141,6 +147,25 @@ def bare(model: str, spend: Spend) -> System:
   return run
 
 
+def output_of(argv: list[str], task: Json) -> str:
+  """What a program prints for one task."""
+  done = subprocess.run(
+    argv,
+    input=json.dumps(public_view(task)),
+    capture_output=True,
+    text=True,
+    timeout=COMMAND_TIMEOUT_S,
+    check=False,
+  )
+
+  if done.returncode != 0:
+    raise RuntimeError(
+      f"The system command stopped with exit code {done.returncode}."
+    )
+
+  return done.stdout.strip()
+
+
 def command(line: str, spend: Spend) -> System:
   """
   A system that runs a program.
@@ -151,27 +176,15 @@ def command(line: str, spend: Spend) -> System:
 
   def run(task: Json) -> str:
     spend.check()
-    done = subprocess.run(
-      argv,
-      input=json.dumps(public_view(task)),
-      capture_output=True,
-      text=True,
-      timeout=COMMAND_TIMEOUT_S,
-      check=False,
-    )
+    out = output_of(argv, task)
 
-    if done.returncode != 0:
-      raise RuntimeError(
-        f"The system command stopped with exit code {done.returncode}."
-      )
-
-    out = done.stdout.strip()
-
+    # A JSON reply has the text and can have its cost.
     if out.startswith("{"):
       reply = json.loads(out)
       spend.add(float(reply.get("usd", 0)))
       return str(reply["text"]).strip()
 
+    # Any other reply is the text.
     return out
 
   return run

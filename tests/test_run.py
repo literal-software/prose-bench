@@ -63,6 +63,8 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
   """A repository with three tasks in each of two tracks."""
   FIRST_CALLS.clear()
   JUDGE_CALLS.clear()
+
+  # Write the task set where the runner looks for it.
   tasks = [task(n) for n in range(3)]
   tasks += [task(n, "longform") for n in range(3)]
   built = tmp_path / "data" / "tasks"
@@ -72,6 +74,8 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     "".join(json.dumps(item) + "\n" for item in tasks),
     "utf-8",
   )
+
+  # Use the temporary folders, the fake detectors and the fake judge.
   monkeypatch.setattr(run, "ROOT", tmp_path)
   monkeypatch.setattr(run, "DATA", tmp_path / "data")
   monkeypatch.setattr(run, "Pangram", FakeFirst)
@@ -88,10 +92,12 @@ def report(folder: Path, label: str) -> Json:
 
 def test_control_is_paid_for_once(folder: Path) -> None:
   """A second control run reads the stored values and costs nothing."""
+  # The first run pays for 6 texts and 12 judge calls.
   argv = ["--system", "human", "--subset", "core", "--label"]
   assert run.main([*argv, "one"]) == 0
   assert (len(FIRST_CALLS), len(JUDGE_CALLS)) == (6, 12)
 
+  # The second run adds no calls.
   assert run.main([*argv, "two"]) == 0
   assert (len(FIRST_CALLS), len(JUDGE_CALLS)) == (6, 12)
 
@@ -107,8 +113,10 @@ def test_system_beside_the_control(
   capsys: pytest.CaptureFixture[str],
 ) -> None:
   """A system run has the control, the intervals and both detectors."""
+  # Store the control values.
   run.main(["--system", "human", "--label", "control"])
 
+  # Run a fake system on the same tasks.
   def resolve(name: str, spend: Spend) -> run.System:  # noqa: ARG001
     return lambda _: "Some new text."
 
@@ -119,6 +127,7 @@ def test_system_beside_the_control(
   found = report(folder, "mine")
   printed = capsys.readouterr().out
 
+  # The result file has all of the figures.
   assert set(found["summary"]["tracks"]) == {"compose", "longform"}
   assert found["summary"]["overall"]["control"] == 1
   assert found["summary"]["overall"]["score_interval"] == [1.0, 1.0]
@@ -126,6 +135,7 @@ def test_system_beside_the_control(
   assert found["results"][0]["sha256"] == content_hash(task(0))
   assert len(FIRST_CALLS) == 12
 
+  # The printed tables have all of the columns.
   for title in ("95% interval", "control", "normalized", "second", "agree"):
     assert title in printed
 

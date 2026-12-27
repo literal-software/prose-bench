@@ -13,6 +13,7 @@ __author__ = "Literal Software"
 __copyright__ = "Copyright 2026"
 
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
@@ -83,9 +84,10 @@ def test_short_text(cache: Path) -> None:
 
 def test_pangram(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
   """The text is sent, the task is polled and the cost is counted."""
-  calls: list[tuple[str, Json | None]] = []
+  # A fake API that starts a task and then reports it as complete.
+  calls: list[tuple[str, Optional[Json]]] = []
 
-  def call(url: str, key: str, body: Json | None = None) -> Json:
+  def call(url: str, key: str, body: Optional[Json] = None) -> Json:
     assert key == "fake-key"
     calls.append((url, body))
 
@@ -94,6 +96,7 @@ def test_pangram(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     return {"stage": "STAGE_SUCCESS", "fraction_ai": 0.5, "version": "4.1"}
 
+  # Use the fake API with no wait between polls.
   monkeypatch.setenv("PANGRAM_API_KEY", "fake-key")
   monkeypatch.setattr(pangram, "_call", call)
   monkeypatch.setattr(pangram, "POLL_S", 0)
@@ -101,6 +104,8 @@ def test_pangram(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
   found = Pangram(cache).detect(TEXT, spend)
 
   assert (found["status"], found["fraction_ai"]) == ("done", 0.5)
+
+  # Only the excerpt is sent, and it is paid for by the word.
   assert calls[0][1] == {
     "text": clipped(TEXT),
     "public_dashboard_link": False,
@@ -152,12 +157,14 @@ def test_fakespot_loads_once(
   monkeypatch: pytest.MonkeyPatch,
 ) -> None:
   """The model is loaded once, and results of an old one are not used."""
+  # A fake model that counts how often it is loaded.
   loads: list[int] = []
 
   def load() -> Scorer:
     loads.append(1)
     return lambda _: 0.1
 
+  # Two texts load the model once.
   spend = Spend(cap_usd=0)
   local = Fakespot(cache, load)
   local.detect(TEXT, spend)
@@ -165,6 +172,7 @@ def test_fakespot_loads_once(
   assert len(loads) == 1
   assert local.detect(TEXT, spend)["cached"]
 
+  # A new version does not use the stored result.
   monkeypatch.setattr(fakespot, "VERSION", "a new model")
   assert not local.detect(TEXT, spend)["cached"]
 

@@ -49,14 +49,17 @@ FIGURES: tuple[tuple[str, Callable[[Json], float]], ...] = (
 
 def same_content(first: Json, second: Json) -> bool:
   """Whether two results with the same id are for the same task."""
+  # A missing hash matches any hash.
   hashes = {first.get("sha256"), second.get("sha256")} - {None}
   return len(hashes) < 2
 
 
 def shared(first: list[Json], second: list[Json]) -> list[Pair]:
   """The results of both files for each task that both scored."""
+  # Index the second file by task id.
   others = {result["id"]: result for result in second if is_scored(result)}
 
+  # Pair each scored result of the first file with its match.
   return [
     (result, others[result["id"]])
     for result in first
@@ -66,28 +69,39 @@ def shared(first: list[Json], second: list[Json]) -> list[Pair]:
   ]
 
 
+def means_of(pairs: list[Pair], value: Callable[[Json], float]) -> Json:
+  """The number of pairs, and the mean value on each side."""
+  return {
+    "tasks": len(pairs),
+    "first": average([value(one) for one, _ in pairs]),
+    "second": average([value(two) for _, two in pairs]),
+  }
+
+
 def compare(pairs: list[Pair], value: Callable[[Json], float]) -> Json:
   """Both means, the mean difference and its interval, for each track."""
+  # Resample the difference of each pair, not the two values separately.
   merged = [
     {**one, "difference": value(two) - value(one)} for one, two in pairs
   ]
   spans = intervals(points(merged, lambda result: result["difference"]))
-  found: Json = {}
 
-  for track in sorted({one["track"] for one, _ in pairs}):
-    group = [pair for pair in pairs if pair[0]["track"] == track]
-    found[track] = {
-      "tasks": len(group),
-      "first": average([value(one) for one, _ in group]),
-      "second": average([value(two) for _, two in group]),
-    }
+  # The means of each track.
+  found: Json = {
+    track: means_of(
+      [pair for pair in pairs if pair[0]["track"] == track], value
+    )
+    for track in sorted({one["track"] for one, _ in pairs})
+  }
 
+  # The overall means give each track the same weight.
   found[OVERALL] = {
     "tasks": len(pairs),
     "first": average([item["first"] for item in found.values()]),
     "second": average([item["second"] for item in found.values()]),
   }
 
+  # Add the difference and its interval to every row.
   for name, item in found.items():
     item["difference"] = item["second"] - item["first"]
     item["interval"] = spans[name]
@@ -97,6 +111,7 @@ def compare(pairs: list[Pair], value: Callable[[Json], float]) -> Json:
 
 def table(title: str, found: Json) -> str:
   """One comparison, formatted as a fixed-width table."""
+  # The header, with a first column that fits the longest name.
   width = max(len(title), *(len(name) for name in found)) + 1
   head = (
     f"{title:<{width}}{'tasks':>6}{'first':>8}{'second':>8}"
@@ -104,6 +119,7 @@ def table(title: str, found: Json) -> str:
   )
   lines = [head, "-" * len(head)]
 
+  # One line for each track, and the overall line.
   for name, item in found.items():
     lines.append(
       f"{name:<{width}}{item['tasks']:>6}{item['first']:>8.3f}"
@@ -118,9 +134,11 @@ def warnings(first: Json, second: Json, pairs: list[Pair]) -> list[str]:
   """The reasons for which a difference can come from the scoring."""
   found: list[str] = []
 
+  # Marks from different judge models or prompts.
   if first.get("judge") != second.get("judge"):
     found.append("Warning: the two files were scored with different judges.")
 
+  # Results from different versions of the detector.
   versions = {
     result["detector"].get("version", "") for pair in pairs for result in pair
   }
@@ -131,12 +149,23 @@ def warnings(first: Json, second: Json, pairs: list[Pair]) -> list[str]:
       f"detector: {', '.join(sorted(versions))}."
     )
 
+  # Results from before the content hash was recorded.
   if any("sha256" not in result for pair in pairs for result in pair):
     found.append(
       "Warning: some results have no content hash and were matched by id."
     )
 
   return found
+
+
+def heading(first: Json, second: Json, pairs: list[Pair]) -> str:
+  """The names of the two files and the number of tasks they share."""
+  return (
+    f"first:  {first['label']} ({first['system']})\n"
+    f"second: {second['label']} ({second['system']})\n"
+    f"{len(pairs)} shared tasks, from {len(first['results'])} and "
+    f"{len(second['results'])}"
+  )
 
 
 def main(argv: list[str]) -> int:
@@ -149,6 +178,7 @@ def main(argv: list[str]) -> int:
   parser.add_argument("second", type=Path)
   args = parser.parse_args(argv)
 
+  # Read both files and match their tasks.
   first = json.loads(args.first.read_text("utf-8"))
   second = json.loads(args.second.read_text("utf-8"))
   pairs = shared(first["results"], second["results"])
@@ -157,12 +187,8 @@ def main(argv: list[str]) -> int:
     print("The two files have no scored tasks in common.", file=sys.stderr)
     return 1
 
-  print(f"first:  {first['label']} ({first['system']})")
-  print(f"second: {second['label']} ({second['system']})")
-  print(
-    f"{len(pairs)} shared tasks, from {len(first['results'])} and "
-    f"{len(second['results'])}"
-  )
+  # Print the heading, one table for each figure, and the warnings.
+  print(heading(first, second, pairs))
 
   for title, value in FIGURES:
     print("\n" + table(title, compare(pairs, value)))

@@ -84,11 +84,13 @@ def test_control_of_zero() -> None:
 
 def test_edit_has_no_control() -> None:
   """An Edit reference is not an answer, so its values are not used."""
+  # A small control score for Edit would give a very large ratio.
   results = [result(1, new=0.5), result(1, "edit", new=0.3)]
   known = [result(1), result(1, "edit", new=0.01)]
   summary = summarise(results, by_hash(known))
   printed = table(summary)
 
+  # Edit keeps its score, and the overall control uses Compose only.
   assert summary["tracks"]["edit"]["score"] == 0.3
   assert summary["tracks"]["edit"]["control"] is None
   assert summary["tracks"]["edit"]["normalized"] is None
@@ -138,6 +140,8 @@ def test_control_is_stored_once(
 ) -> None:
   """Scored results are stored one time, without the text."""
   monkeypatch.setattr(control, "FOLDER", tmp_path)
+
+  # One result with a score and one without.
   scored = {**result(1), "output": "The text."}
   results = [scored, result(2, share=None)]
 
@@ -146,6 +150,7 @@ def test_control_is_stored_once(
   assert "The text." not in control.path_of("public").read_text("utf-8")
   assert set(control.load("public")) == {"hash-compose-1"}
 
+  # The stored value is used for a different system.
   normal = summarise([result(1, new=0.5)], control.load("public"))
   assert normal["overall"]["normalized"] == 0.5
 

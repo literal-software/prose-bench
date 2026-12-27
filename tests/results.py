@@ -8,6 +8,8 @@ from __future__ import annotations
 __author__ = "Literal Software"
 __copyright__ = "Copyright 2026"
 
+from typing import Optional
+
 from bench.common import Json
 
 
@@ -15,13 +17,14 @@ def result(
   number: int,
   track: str = "compose",
   *,
-  share: float | None = 0.0,
-  second: float | None = None,
+  share: Optional[float] = 0.0,
+  second: Optional[float] = None,
   new: float = 1.0,
   mark: int = 5,
-  author: str | None = None,
+  author: Optional[str] = None,
 ) -> Json:
   """One result. A share of ``None`` gives a result without a score."""
+  # A result that is not scored by a detector.
   found: Json = {
     "id": f"{track}-{number:03d}",
     "sha256": f"hash-{track}-{number}",
@@ -35,6 +38,7 @@ def result(
     "discrimination": {"fooled": False},
   }
 
+  # Add a detector result only for a share that is given.
   if share is not None:
     found["detector"] = {"status": "done", "fraction_ai": share}
 
@@ -50,7 +54,7 @@ def task(
   *,
   source: str = "one",
   genre: str = "essay",
-  operation: str | None = None,
+  operation: Optional[str] = None,
 ) -> Json:
   """One task with a short input."""
   shown: Json = {"operation": operation} if operation else {}

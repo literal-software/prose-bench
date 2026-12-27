@@ -75,10 +75,24 @@ def entry_of(result: Json) -> Json:
     "fidelity": {"score": faith["score"], "passes": faith["passes"]},
   }
 
+  # A run without the judge has no discrimination result.
   if "discrimination" in result:
     entry["discrimination"] = {"fooled": result["discrimination"]["fooled"]}
 
   return entry
+
+
+def write(path: Path, items: list[Json]) -> None:
+  """Writes the entries in a fixed order, so that a diff stays small."""
+  ordered = sorted(
+    items,
+    key=lambda entry: (entry["id"], entry["judge"], entry["sha256"]),
+  )
+  path.parent.mkdir(parents=True, exist_ok=True)
+  path.write_text(
+    "".join(json.dumps(entry, sort_keys=True) + "\n" for entry in ordered),
+    "utf-8",
+  )
 
 
 def save(name: str, results: list[Json]) -> int:
@@ -87,28 +101,21 @@ def save(name: str, results: list[Json]) -> int:
 
   Returns the number of entries that were added.
   """
+  # Start from the stored entries, including those of an earlier judge.
   kept = {
     (entry["sha256"], entry["judge"]): entry for entry in entries(path_of(name))
   }
   before = len(kept)
 
+  # Add the new entries. A stored entry is never replaced.
   for result in results:
     if is_scored(result):
       entry = entry_of(result)
       kept.setdefault((entry["sha256"], entry["judge"]), entry)
 
-  if len(kept) == before:
-    return 0
+  added = len(kept) - before
 
-  ordered = sorted(
-    kept.values(),
-    key=lambda entry: (entry["id"], entry["judge"], entry["sha256"]),
-  )
-  path = path_of(name)
-  path.parent.mkdir(parents=True, exist_ok=True)
-  path.write_text(
-    "".join(json.dumps(entry, sort_keys=True) + "\n" for entry in ordered),
-    "utf-8",
-  )
+  if added:
+    write(path_of(name), list(kept.values()))
 
-  return len(kept) - before
+  return added

@@ -51,6 +51,7 @@ def run(
   capsys: pytest.CaptureFixture[str],
 ) -> Json:
   """The reply that the adapter command prints for one task."""
+  # Give the task on stdin, and read the reply from stdout.
   monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(task)))
   assert main(argv) == 0
   return json.loads(capsys.readouterr().out)
@@ -85,6 +86,8 @@ def test_anthropic_adapter(
   assert reply["text"] == ANTHROPIC_TEXT
   # 1000 input tokens at $4 and 500 output tokens at $20, per million.
   assert cents(reply["usd"]) == cents(0.014)
+
+  # The API gets each option and the plain prompt.
   assert FakeAnthropic.requests == [
     {
       "model": "claude-opus-5-5",
@@ -121,6 +124,8 @@ def test_openai_adapter(
   assert reply["text"] == OPENAI_TEXT
   # 1000 input tokens at $2 and 500 output tokens at $10, per million.
   assert cents(reply["usd"]) == cents(0.007)
+
+  # The API gets each option and the plain prompt.
   assert FakeOpenAI.requests == [
     {
       "model": "fake-model",
@@ -188,6 +193,8 @@ def test_adapter_refused(name: str) -> None:
 def test_runner_command(adapter: str, text: str, usd: float) -> None:
   """The runner reads the text and the cost from the adapter command."""
   spend = Spend(cap_usd=1.0)
+
+  # Run the adapter as a real process.
   python = shlex.quote(sys.executable)
   system = command(f"{python} -m adapters --adapter {adapter}", spend)
 
