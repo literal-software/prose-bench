@@ -14,7 +14,9 @@ and the pass rate have bootstrap 95% intervals.
 
 The control figures come from the human references of the same tasks.
 The normalized score is the system's score divided by the control's
-score. Both are taken over the tasks that have a control value.
+score. Both are taken over the tasks that have a control value. The
+Edit track has no control figures: its reference is the passage that
+follows the input, not an edit of the input.
 
 Also reported: the mean detector share, the mean share from the second
 detector, the rate at which the two detectors agree, the rate at which
@@ -36,6 +38,9 @@ from bench.common import Json
 from bench.interval import OVERALL, Interval, Point, intervals
 
 DETECTOR_PASS = 0.1
+
+# The tracks where the reference is not an answer to the task.
+NO_CONTROL = ("edit",)
 
 Column = tuple[str, str, int]
 
@@ -194,7 +199,7 @@ def summarise(
   by_track = {
     track: row(
       [result for result in results if result["track"] == track],
-      control or {},
+      {} if track in NO_CONTROL else control or {},
     )
     for track in tracks
   }
@@ -258,8 +263,12 @@ def grid(summary: Json, columns: tuple[Column, ...]) -> str:
 
 def notes(summary: Json) -> list[str]:
   """The facts that a reader needs to use the control figures correctly."""
-  overall = summary["overall"]
-  missing = overall["scored"] - overall["control_tasks"]
+  without = [track for track in summary["tracks"] if track in NO_CONTROL]
+  missing = sum(
+    item["scored"] - item["control_tasks"]
+    for track, item in summary["tracks"].items()
+    if track not in NO_CONTROL
+  )
   zero = [
     track
     for track, item in summary["tracks"].items()
@@ -271,6 +280,12 @@ def notes(summary: Json) -> list[str]:
     found.append(
       f"{missing} scored tasks have no control value. To add the values, "
       "run --system human on the same tasks."
+    )
+
+  if without:
+    found.append(
+      f"There is no control for: {', '.join(without)}. The overall "
+      "control and normalized scores do not include these tracks."
     )
 
   if zero:

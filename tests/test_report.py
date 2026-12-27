@@ -72,14 +72,30 @@ def test_normalized_score_uses_shared_tasks() -> None:
 
 def test_control_of_zero() -> None:
   """A track where the control scores zero has no normalized score."""
-  results = [result(1, new=0.5), result(1, "edit", new=0.3)]
-  known = [result(1), result(1, "edit", mark=2)]
+  results = [result(1, new=0.5), result(1, "develop", new=0.3)]
+  known = [result(1), result(1, "develop", mark=2)]
   summary = summarise(results, by_hash(known))
 
-  assert summary["tracks"]["edit"]["control"] == 0
-  assert summary["tracks"]["edit"]["normalized"] is None
+  assert summary["tracks"]["develop"]["control"] == 0
+  assert summary["tracks"]["develop"]["normalized"] is None
   assert summary["overall"]["normalized"] == 0.5
-  assert "The control scores zero on: edit." in table(summary)
+  assert "The control scores zero on: develop." in table(summary)
+
+
+def test_edit_has_no_control() -> None:
+  """An Edit reference is not an answer, so its values are not used."""
+  results = [result(1, new=0.5), result(1, "edit", new=0.3)]
+  known = [result(1), result(1, "edit", new=0.01)]
+  summary = summarise(results, by_hash(known))
+  printed = table(summary)
+
+  assert summary["tracks"]["edit"]["score"] == 0.3
+  assert summary["tracks"]["edit"]["control"] is None
+  assert summary["tracks"]["edit"]["normalized"] is None
+  assert summary["overall"]["control"] == 1
+  assert summary["overall"]["normalized"] == 0.5
+  assert "There is no control for: edit." in printed
+  assert "have no control value" not in printed
 
 
 def test_missing_control() -> None:

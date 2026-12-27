@@ -116,6 +116,11 @@ It can be more than 1, because a system can write more new text than
 the reference has. The overall normalized score is the mean of the
 tracks. A track where the control scores zero is not included in it.
 
+The Edit track has no control and no normalized score. Its reference
+is the passage that follows the input, so it is not an edit of the
+input and fails the fidelity check. With `--system human`, the Edit
+score and the overall score are low for this reason.
+
 The control values are stored in `bench/control/<set>.jsonl`, without
 any text. An entry is used only for the same task content, judge model
 and judge prompts.
