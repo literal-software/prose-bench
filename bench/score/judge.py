@@ -21,11 +21,12 @@ __author__ = "Literal Software"
 __copyright__ = "Copyright 2026"
 
 import hashlib
+import json
 import re
 
 from bench.api import Spend, message, parse_json
 from bench.common import Json
-from bench.systems import OPERATIONS
+from bench.systems import OPERATIONS, kind_of
 
 JUDGE_MODEL = "claude-opus-5-5"
 COMPARED_WORDS = 300
@@ -82,6 +83,20 @@ FIDELITY = (
   "give a mark for style.\n\n"
   'Reply with JSON only: {{"score": 1 to 5, "why": "one sentence"}}'
 )
+
+
+def version() -> str:
+  """
+  The judge model and a short hash of its prompts.
+
+  Marks from two different versions cannot be compared.
+  """
+  prompts = json.dumps(
+    [DISCRIMINATE, ASKED, FIDELITY, OPERATIONS, COMPARED_WORDS, FIDELITY_PASS],
+    sort_keys=True,
+  )
+  sha = hashlib.sha256(prompts.encode("utf-8")).hexdigest()
+  return f"{JUDGE_MODEL}/{sha[:12]}"
 
 
 def head(text: str, limit: int) -> str:
@@ -152,7 +167,7 @@ def asked_of(task: Json) -> str:
   if "operation" in shown:
     shown["operation"] = OPERATIONS[shown["operation"]]
 
-  return ASKED[task["track"]].format(**shown)
+  return ASKED[kind_of(task)].format(**shown)
 
 
 def fidelity(task: Json, output: str, spend: Spend) -> Json:

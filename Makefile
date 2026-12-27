@@ -5,14 +5,20 @@ RUFF ?= uvx ruff@0.17.7
 PYRIGHT ?= uvx --with pyarrow --with pyarrow-stubs --with anthropic \
 	--with openai --with pytest pyright@1.1.414
 
-.PHONY: setup lint test typecheck format fetch tasks briefs check
+.PHONY: setup setup-local lint test typecheck format fetch tasks briefs check
 
 # A virtual environment in .venv with the optional packages: the two
 # SDKs for the adapters, pyarrow for the build and pytest. Editors use
 # it to find the types of these packages.
 setup:
 	uv venv --allow-existing --python 3.11
-	uv pip install -r pyproject.toml --all-extras pyarrow-stubs
+	uv pip install -r pyproject.toml --extra build --extra anthropic \
+		--extra openai --extra test pyarrow-stubs
+
+# The packages for the local detector. They are separate because
+# they are large, and only `--second-detector fakespot` uses them.
+setup-local: setup
+	uv pip install -r pyproject.toml --extra local
 
 # The checks: the ruff lint rules, the ruff format check, the file
 # header check, the pyright type check and markdownlint. An indent that

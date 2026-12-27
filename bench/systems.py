@@ -54,6 +54,15 @@ OPERATIONS = {
 }
 
 
+# The input field that identifies each track.
+KINDS = {
+  "brief": "compose",
+  "notes": "develop",
+  "passage": "edit",
+  "opening": "continue",
+}
+
+
 def public_view(task: Json) -> Json:
   """The part of a task that a system is allowed to see."""
   return {
@@ -70,10 +79,28 @@ def samples_block(samples: list[str]) -> str:
   return "These are pieces by one writer.\n\n" + "\n\n".join(parts)
 
 
+def kind_of(task: Json) -> str:
+  """
+  The track whose instruction fits a task.
+
+  A task from an unknown track gets the instruction of the known track
+  with the same input fields. For example, a long-form task with a
+  brief is a Compose task with more words.
+  """
+  if task["track"] in KINDS.values():
+    return task["track"]
+
+  for field, kind in KINDS.items():
+    if field in task["input"]:
+      return kind
+
+  raise ValueError(f"The track {task['track']!r} has no known input field.")
+
+
 def bare_prompt(task: Json) -> str:
   """The plain instruction that a bare model receives for a task."""
   shown = task["input"]
-  track = task["track"]
+  track = kind_of(task)
   length = f"Write approximately {shown.get('target_words')} words."
 
   if track == "compose":

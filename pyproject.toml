@@ -10,6 +10,7 @@ build = ["pyarrow>=15"]
 anthropic = ["anthropic"]
 openai = ["openai"]
 test = ["pytest"]
+local = ["torch", "transformers"]
 
 # Python code here is indented with two spaces, set by `indent-width`.
 # A different indent fails `ruff check` (the E11x rules) and

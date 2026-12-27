@@ -8,12 +8,20 @@ An output passes if 10% or less of it is classified as generated and
 its fidelity mark is 4 or 5.
 
 The score of a passing output is its new-text share, and the score of
-a failing output is zero. The score of a group is the mean over its
-tasks.
+a failing output is zero. The score of a track is the mean over its
+tasks, and the overall score is the mean over the tracks. The score
+and the pass rate have bootstrap 95% intervals.
 
-Also reported: the pass rate, the mean detector share, the mean
-fidelity mark, the mean new-text share, and the rate at which the
-discrimination judge was fooled. The best possible fooled rate is 0.5.
+The control figures come from the human references of the same tasks.
+The normalized score is the system's score divided by the control's
+score. Both are taken over the tasks that have a control value.
+
+Also reported: the mean detector share, the mean share from the second
+detector, the rate at which the two detectors agree, the rate at which
+the discrimination judge was fooled, the mean fidelity mark and the
+mean new-text share. The best possible fooled rate is 0.5.
+
+The tracks are read from the results, so a new track gets its own row.
 """
 
 from __future__ import annotations
@@ -21,60 +29,138 @@ from __future__ import annotations
 __author__ = "Literal Software"
 __copyright__ = "Copyright 2026"
 
+from collections.abc import Callable, Mapping
 from statistics import mean
 
 from bench.common import Json
+from bench.interval import OVERALL, Interval, Point, intervals
 
-COLUMNS = (
-  ("score", "score"),
-  ("pass_rate", "pass"),
-  ("detector_ai", "detector"),
-  ("fooled_rate", "fooled"),
-  ("fidelity", "fidelity"),
-  ("new_share", "new text"),
+DETECTOR_PASS = 0.1
+
+Column = tuple[str, str, int]
+
+SCORE_COLUMNS: tuple[Column, ...] = (
+  ("score", "score", 7),
+  ("score_interval", "95% interval", 16),
+  ("pass_rate", "pass", 7),
+  ("pass_interval", "95% interval", 16),
+  ("control", "control", 9),
+  ("normalized", "normalized", 12),
+)
+DETAIL_COLUMNS: tuple[Column, ...] = (
+  ("detector_ai", "detector", 10),
+  ("second_ai", "second", 8),
+  ("agreement", "agree", 8),
+  ("fooled_rate", "fooled", 8),
+  ("fidelity", "fidelity", 10),
+  ("new_share", "new text", 10),
+)
+FIGURES = (
+  "score",
+  "pass_rate",
+  "control",
+  "normalized",
+  "detector_ai",
+  "second_ai",
+  "agreement",
+  "fooled_rate",
+  "fidelity",
+  "new_share",
 )
 
 
-def passed(result: Json, detector_pass: float) -> bool | None:
+def share_of(result: Json, field: str) -> float | None:
+  """The share that a detector gave, or ``None`` without a result."""
+  found = result.get(field, {})
+  return found["fraction_ai"] if found.get("status") == "done" else None
+
+
+def passed(result: Json) -> bool | None:
   """Whether one output passed, or ``None`` when the output was not scored."""
-  found = result.get("detector", {})
+  share = share_of(result, "detector")
   faith = result.get("fidelity")
 
-  if found.get("status") != "done" or faith is None:
+  if share is None or faith is None:
     return None
 
-  return found["fraction_ai"] <= detector_pass and faith["passes"]
+  return share <= DETECTOR_PASS and faith["passes"]
+
+
+def is_scored(result: Json) -> bool:
+  """Whether an output has the values that a score is made from."""
+  return passed(result) is not None
+
+
+def score_of(result: Json) -> float:
+  """The score of one scored output."""
+  return result["new_share"] if passed(result) else 0.0
+
+
+def agrees(result: Json) -> bool | None:
+  """
+  Whether both detectors put an output on the same side of the limit.
+
+  ``None`` when one of the detectors has no result.
+  """
+  first = share_of(result, "detector")
+  second = share_of(result, "second_detector")
+
+  if first is None or second is None:
+    return None
+
+  return (first <= DETECTOR_PASS) == (second <= DETECTOR_PASS)
 
 
 def average(values: list[float]) -> float | None:
-  """
-  The mean of the values, rounded to three places.
-
-  ``None`` when there are no values.
-  """
-  return round(mean(values), 3) if values else None
+  """The mean of the values, or ``None`` when there are no values."""
+  return mean(values) if values else None
 
 
-def row(results: list[Json], detector_pass: float) -> Json:
-  """The figures for one group of results."""
-  scored = [
-    (result, verdict)
+def points(results: list[Json], value: Callable[[Json], float]) -> list[Point]:
+  """The value of each result, with the author as its cluster."""
+  return [
+    Point(
+      result["track"],
+      f"{result['source']}/{result.get('author') or 'task/' + result['id']}",
+      value(result),
+    )
     for result in results
-    if (verdict := passed(result, detector_pass)) is not None
   ]
+
+
+def control_figures(scored: list[Json], control: Mapping[str, Json]) -> Json:
+  """The control's score on the same tasks, and the normalized score."""
+  pairs = [
+    (result, control[result["sha256"]])
+    for result in scored
+    if result.get("sha256") in control
+  ]
+  reached = average([score_of(entry) for _, entry in pairs])
+  own = average([score_of(result) for result, _ in pairs])
+
+  return {
+    "control_tasks": len(pairs),
+    "control": reached,
+    "normalized": own / reached if own is not None and reached else None,
+  }
+
+
+def row(results: list[Json], control: Mapping[str, Json]) -> Json:
+  """The figures for one group of results, without the intervals."""
+  scored = [result for result in results if is_scored(result)]
+  first = [share_of(result, "detector") for result in results]
+  second = [share_of(result, "second_detector") for result in results]
+  agreed = [agrees(result) for result in results]
 
   return {
     "tasks": len(results),
     "scored": len(scored),
-    "score": average([
-      result["new_share"] * verdict for result, verdict in scored
-    ]),
-    "pass_rate": average([float(verdict) for _, verdict in scored]),
-    "detector_ai": average([
-      result["detector"]["fraction_ai"]
-      for result in results
-      if result.get("detector", {}).get("status") == "done"
-    ]),
+    "score": average([score_of(result) for result in scored]),
+    "pass_rate": average([float(bool(passed(result))) for result in scored]),
+    **control_figures(scored, control),
+    "detector_ai": average([share for share in first if share is not None]),
+    "second_ai": average([share for share in second if share is not None]),
+    "agreement": average([float(same) for same in agreed if same is not None]),
     "fooled_rate": average([
       float(result["discrimination"]["fooled"])
       for result in results
@@ -91,45 +177,116 @@ def row(results: list[Json], detector_pass: float) -> Json:
   }
 
 
-def summarise(results: list[Json], detector_pass: float) -> Json:
+def rounded(item: Json) -> Json:
+  """The same figures, rounded to three places."""
+  return {
+    key: round(value, 3) if isinstance(value, float) else value
+    for key, value in item.items()
+  }
+
+
+def summarise(
+  results: list[Json],
+  control: Mapping[str, Json] | None = None,
+) -> Json:
   """The figures for each track, and overall figures that average the tracks."""
   tracks = sorted({result["track"] for result in results})
   by_track = {
     track: row(
       [result for result in results if result["track"] == track],
-      detector_pass,
+      control or {},
     )
     for track in tracks
   }
   overall: Json = {
-    "tasks": len(results),
-    "scored": sum(item["scored"] for item in by_track.values()),
+    key: sum(item[key] for item in by_track.values())
+    for key in ("tasks", "scored", "control_tasks")
   }
 
-  for key, _ in COLUMNS:
-    values = [item[key] for item in by_track.values() if item[key] is not None]
-    overall[key] = average(values)
+  for key in FIGURES:
+    overall[key] = average([
+      item[key] for item in by_track.values() if item[key] is not None
+    ])
 
-  return {"tracks": by_track, "overall": overall}
+  scored = [result for result in results if is_scored(result)]
+  score = intervals(points(scored, score_of))
+  passing = intervals(
+    points(scored, lambda result: float(bool(passed(result))))
+  )
+
+  for name, item in [*by_track.items(), (OVERALL, overall)]:
+    item["score_interval"] = score.get(name)
+    item["pass_interval"] = passing.get(name)
+
+  return {
+    "tracks": {track: rounded(item) for track, item in by_track.items()},
+    "overall": rounded(overall),
+  }
 
 
-def cell(value: float | None) -> str:
-  """One figure, formatted as a table cell."""
-  return "   -  " if value is None else f"{value:6.3f}"
+def span(interval: Interval | None) -> str:
+  """An interval, formatted for a table."""
+  return "-" if interval is None else f"{interval[0]:.3f} to {interval[1]:.3f}"
 
 
-def table(summary: Json) -> str:
-  """The summary, formatted as a fixed-width table."""
-  head = f"{'track':<10}{'tasks':>6}" + "".join(
-    f"{name:>10}" for _, name in COLUMNS
+def cell(value: float | Interval | None) -> str:
+  """One figure or interval, formatted for a table."""
+  if value is None:
+    return "-"
+
+  return span(value) if isinstance(value, list) else f"{value:.3f}"
+
+
+def grid(summary: Json, columns: tuple[Column, ...]) -> str:
+  """Some columns of the summary, formatted as a fixed-width table."""
+  rows = [*summary["tracks"].items(), (OVERALL, summary["overall"])]
+  width = max(len(name) for name, _ in rows) + 1
+  head = f"{'track':<{width}}{'scored':>9}" + "".join(
+    f"{title:>{size}}" for _, title, size in columns
   )
   lines = [head, "-" * len(head)]
-  rows = [*summary["tracks"].items(), ("overall", summary["overall"])]
 
   for name, item in rows:
+    count = f"{item['scored']}/{item['tasks']}"
     lines.append(
-      f"{name:<10}{item['tasks']:>6}"
-      + "".join(f"    {cell(item[key])}" for key, _ in COLUMNS)
+      f"{name:<{width}}{count:>9}"
+      + "".join(f"{cell(item[key]):>{size}}" for key, _, size in columns)
     )
 
   return "\n".join(lines)
+
+
+def notes(summary: Json) -> list[str]:
+  """The facts that a reader needs to use the control figures correctly."""
+  overall = summary["overall"]
+  missing = overall["scored"] - overall["control_tasks"]
+  zero = [
+    track
+    for track, item in summary["tracks"].items()
+    if item["control"] is not None and not item["control"]
+  ]
+  found: list[str] = []
+
+  if missing:
+    found.append(
+      f"{missing} scored tasks have no control value. To add the values, "
+      "run --system human on the same tasks."
+    )
+
+  if zero:
+    found.append(
+      f"The control scores zero on: {', '.join(zero)}. The overall "
+      "normalized score does not include these tracks."
+    )
+
+  return found
+
+
+def table(summary: Json) -> str:
+  """The summary, formatted as two tables with notes."""
+  parts = [
+    grid(summary, SCORE_COLUMNS),
+    grid(summary, DETAIL_COLUMNS),
+    *notes(summary),
+  ]
+  return "\n\n".join(parts)

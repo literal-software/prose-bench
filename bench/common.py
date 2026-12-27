@@ -14,6 +14,7 @@ from __future__ import annotations
 __author__ = "Literal Software"
 __copyright__ = "Copyright 2026"
 
+import hashlib
 import json
 from collections.abc import Callable
 from typing import Any
@@ -30,6 +31,19 @@ def json_lines(text: str) -> list[Json]:
   at characters such as U+2028, which can occur inside a text value.
   """
   return [json.loads(line) for line in text.split("\n") if line]
+
+
+def content_hash(task: Json) -> str:
+  """
+  The sha256 of a task's input and reference together.
+
+  The value is the same as ``sha256`` in ``refs.jsonl``. Results are
+  matched by this hash because an id can get new content when the set
+  is built again.
+  """
+  content = {"input": task["input"], "reference": task["reference"]}
+  text = json.dumps(content, sort_keys=True, ensure_ascii=False)
+  return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def summary_of(doc: str | None) -> str:
